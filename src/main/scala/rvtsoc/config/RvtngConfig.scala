@@ -22,7 +22,7 @@ import chisel3.util._
 import org.chipsalliance.cde.config._
 
 import dayan.rvtng.vec.VecParams
-import dayan.rvtng.neomat.MatParams
+import dayan.rvtng.neomat.{MatComputeType, MatParams}
 import dayan.rvtng.dma.DMAParams
 import dayan.rvtng.bus.TLBundleParameters
 import dayan.rvtng.vpu._
@@ -31,7 +31,7 @@ import dayan.rvtsoc.subsystem.XbarParamsKey
 
 case class RvtngParams(
     // matParams: MatParams = MatParams(cM = 16, cN = 8, cK = 32), // 8T @ 1G
-    matParams: MatParams = MatParams(cM = 8, cN = 8, cK = 32), // 4T @ 1G
+    matParams: MatParams = MatParams(cM = 8, cN = 8, cK = 32, computeType = MatComputeType.Int8), // 4T @ 1G
     vecParams: VecParams = VecParams(),
     dmaParams: DMAParams = DMAParams(),
     vpuParams: VpuParams = VpuParams(),

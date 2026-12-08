@@ -27,7 +27,7 @@ import freechips.rocketchip.tile.MaxHartIdBits
 import xs.infra.axi.{ExtAxiBundle, AxiBundle}
 import rvtng.top.{RVTNGTop, TensorInst, TensorResp}
 import rvtng.res.{ResourceGlobalMgr, ShareResourcePort}
-import rvtng.utils.RVTPerfEvent
+import rvtng.utils.{RVTGlobalControlStatusRegisters, RVTPerfEvent}
 import rvtng.bus.AXI4URAMSwizzleMBS
 import xs.utils.sram.SramHelper
 
@@ -86,6 +86,15 @@ class RvtngCore(implicit p: Parameters) extends BaseRvtngCore {
   SramHelper.genSramCtrlBundleTop() := DontCare
 
   rvtng.instReq <> io.instReq
+  // Existing Dayan firmware addresses the interrupt registers at unit 0, 0x100..0x122.
+  val instWord = io.instReq.bits.instWord
+  val tcsrAddress = instWord(22, 13)
+  val legacyInterruptTcsr = instWord(31, 23) === 0.U && instWord(6, 0) === "h0b".U &&
+    tcsrAddress >= "h100".U && tcsrAddress <= "h122".U
+  when(legacyInterruptTcsr) {
+    rvtng.instReq.bits.instWord := Cat(instWord(63, 32),
+      RVTGlobalControlStatusRegisters.UnitId.U(9.W), tcsrAddress - "h100".U, instWord(12, 0))
+  }
   io.instResp <> rvtng.instResp
   io.sharedResource <> rvtng.sharedResource
   io.interrupt := rvtng.interrupt

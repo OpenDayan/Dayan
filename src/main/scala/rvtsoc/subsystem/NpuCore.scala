@@ -106,6 +106,7 @@ class BaseNpuCore(implicit p: Parameters) extends Module {
 
   @public val io = IO(new Bundle {
     val hartId = Input(UInt(maxHartIdBits.W))
+    val resourceClear = Input(UInt(32.W))
     val s_axi_tensor = Flipped(new ExtAxiBundle(uramAxip))
     val m_axi_tensor = new ExtAxiBundle(tensorAxip)
     val m_axi_scalar = new ExtAxiBundle(scalarAxip)
@@ -152,7 +153,7 @@ class NpuCore(implicit p: Parameters) extends BaseNpuCore {
   io.m_axi_tensor <> tensorCore.io.m_axi
   val resources = Module(new ResourceGlobalMgr(1))
   resources.io.clients.head <> tensorCore.io.sharedResource
-  resources.io.clear := 0.U
+  resources.io.clear := io.resourceClear
   io.tensor_int_out := tensorCore.io.interrupt
   io.perf := tensorCore.io.perf
   io.scalarCommit := scalarCore.io.scalarCommit

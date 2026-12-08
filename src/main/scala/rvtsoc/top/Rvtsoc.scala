@@ -192,6 +192,7 @@ class Rvtsoc(implicit p: Parameters) extends Module {
     local.readRespReady := target.resp.ready
   }
 
+  core.io.resourceClear := controlBlock.io.resourceClear
   core.io.hartId := 0.U
   core.io.scalar_int_in := controlBlock.io.scalar_ints_out(0)
   core.io.time := controlBlock.io.mtime.get

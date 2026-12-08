@@ -95,6 +95,20 @@ class RvtngCore(implicit p: Parameters) extends BaseRvtngCore {
     rvtng.instReq.bits.instWord := Cat(instWord(63, 32),
       RVTGlobalControlStatusRegisters.UnitId.U(9.W), tcsrAddress - "h100".U, instWord(12, 0))
   }
+
+  // Dayan firmware uses DIM0 for the inner FlexVec loop; RVTNG uses DIM1.
+  val flexVecTcsr = instWord(31, 23) === 3.U && instWord(6, 0) === "h0b".U
+  val loopTcsrPairs = (2, 3) +: (0 until 8).map { i =>
+    val dim0Stride = 10 + 7 * i
+    (dim0Stride, dim0Stride + 1)
+  }
+  val loopTcsrMap = loopTcsrPairs.flatMap { case (dim0, dim1) =>
+    Seq(dim0.U -> dim1.U(10.W), dim1.U -> dim0.U(10.W))
+  }
+  when(flexVecTcsr) {
+    val mappedAddress = MuxLookup(tcsrAddress, tcsrAddress)(loopTcsrMap)
+    rvtng.instReq.bits.instWord := Cat(instWord(63, 23), mappedAddress, instWord(12, 0))
+  }
   io.instResp <> rvtng.instResp
   io.sharedResource <> rvtng.sharedResource
   io.interrupt := rvtng.interrupt

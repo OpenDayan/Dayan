@@ -7,6 +7,7 @@
 #include "cliUtils.h"
 extern "C" {
 #include "server.h"
+void sim_dayan_set_shared_memory(int fd, uint64_t size);
 }
 
 #include <algorithm>
@@ -166,6 +167,7 @@ void dayan_autotest_cancel() {
 
 
 void dayan_server_start(const sim::Options &options) {
+  sim_dayan_set_shared_memory(DDR4Mod.shared_fd(), ddr_end - ddr_base);
 
   server_thread = std::thread([options] {
     uint64_t device_id = 0;

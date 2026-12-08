@@ -311,7 +311,7 @@ int main(int argc, char **argv) {
   logger->info("DRAMSim3 Config File: {}", ddr_config_file);
   auto ddr_config = dramsim3::Config(ddr_config_file, log_path);
   // DPIAXI4InitMem(ddr_config);
-  DDR4Mod.init(ddr_config);
+  DDR4Mod.init(ddr_config, backend == "dayan");
 
   // init_ram("/dev/zero", DEFAULT_EMU_RAM_SIZE);
 

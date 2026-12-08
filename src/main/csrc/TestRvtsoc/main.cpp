@@ -384,6 +384,7 @@ int main(int argc, char **argv) {
     while (!dayan_server_finished() && !contextp->gotFinish() &&
            std::chrono::steady_clock::now() < deadline)
       run_next_cycle(128, false);
+    is_shutting_down = true;
     dayan_autotest_cancel();
     if (dayan_server_join() != EXIT_SUCCESS)
       result = EXIT_FAILURE;

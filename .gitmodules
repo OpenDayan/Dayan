@@ -28,7 +28,7 @@
 	url = https://github.com/OpenDayan/xs-utils.git
 [submodule "deps/dayan-base"]
 	path = deps/dayan-base
-	url = https://git.rvnpu.cn/rvnpu/software/dayan-base.git
+	url = https://github.com/OpenDayan/dayan-base.git
 [submodule "deps/pcie-interrupt-handler"]
 	path = deps/pcie-interrupt-handler
 	url = https://git.rvnpu.cn/rvnpu/hardware/pcie-interrupt-handler.git

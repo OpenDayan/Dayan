@@ -41,10 +41,10 @@ class RvtsocWrapper(implicit val p: Parameters) extends Module {
 
   val s_axi = IO(
     Flipped(
-      new ExtAxiBundle(rvtsoc.frontAxip.copy(atomicBits = 0, addrBits = 32))
+      new ExtAxiBundle(rvtsoc.frontAxip.copy(hasAtop = false, addrBits = 32))
     )
   )
-  val m_axi = IO(new ExtAxiBundle(rvtsoc.extAxip.copy(atomicBits = 0)))
+  val m_axi = IO(new ExtAxiBundle(rvtsoc.extAxip.copy(hasAtop = false)))
   val int = IO(rvtsoc.int.cloneType)
 
   rvtsoc.s_axi <> s_axi
@@ -127,7 +127,7 @@ class Rvtsoc(implicit p: Parameters) extends Module {
   val scalarAxiNtoW = Module(
     new AxiNarrowToWide(
       scalarAxip,
-      tensorAxip,
+      tensorAxip.copy(idBits = scalarAxip.idBits),
       2
     )
   )

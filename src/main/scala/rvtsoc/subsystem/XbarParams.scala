@@ -30,12 +30,12 @@ case object XbarParamsKey extends Field[XbarParams]
 case class XbarParams(
     addrBits: Int = 40,
     frontIdBits: Int = 6,
-    tensorIdBits: Int = 9,
+    tensorIdBits: Int = 8,
     scalarIdBits: Int = 5,
 
     frontDataBits: Int = 512,
     scalarDataBits: Int = 64,
-    uramDataBits: Int = 256,
+    uramDataBits: Int = 512,
     tensorDataBits: Int = 512,
     controlDataBits: Int = 64,
     // 0x00_0000_0000 - 0x00_0040_0000 control
@@ -50,7 +50,7 @@ case class XbarParams(
 
     uram_begin: Long = 0x00_0080_0000L,
     uram_end: Long = 0x00_00c0_0000L,
-    uram_size_per_core: Long = 1L * 1024 * 1024,
+    uram_size_per_core: Long = 768L * 1024,
 
     uram_tlerr_begin: Long = 0x00_00c0_0000L,
 

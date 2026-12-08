@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(npu_sim LANGUAGES CXX)
+project(npu_sim LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +19,7 @@ pkg_check_modules(FUSE3 REQUIRED fuse3)
 pkg_check_modules(ZSTD REQUIRED libzstd)
 
 find_package(ZLIB REQUIRED)
+find_package(Threads REQUIRED)
 find_package(ftxui 7 CONFIG REQUIRED)
 configure_file(src/test_rvtsoc_config.h.in test_rvtsoc_config.h @ONLY)
 
@@ -52,12 +53,41 @@ set(V_SOURCES ${RTL_DIR}/${TOP_NAME}.sv)
 
 set(C_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
 file(GLOB_RECURSE C_SOURCES CONFIGURE_DEPENDS ${C_SRC_DIR}/*.cpp ${C_SRC_DIR}/*.h)
+option(ENABLE_DAYAN "Enable the embedded Dayan server" ON)
+set(DAYAN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../deps/dayan-base" CACHE PATH "Dayan-Base source tree")
 
 # cpp
 set(DRAMSIM3_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../deps/RVTNG/csrc/DRAMsim3)
 add_subdirectory(${DRAMSIM3_DIR} ${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/dramsim3.dir EXCLUDE_FROM_ALL)
 
 add_executable(${TOP_NAME} ${C_SOURCES})
+if(ENABLE_DAYAN)
+    set(DAYAN_DRIVER_DIR "${DAYAN_DIR}/host/driver")
+    file(GLOB DAYAN_HOST_SOURCES CONFIGURE_DEPENDS
+        ${DAYAN_DRIVER_DIR}/hal/*.c
+        ${DAYAN_DRIVER_DIR}/hal/backend/*/*.c
+        ${DAYAN_DRIVER_DIR}/runtime/*.c
+        ${DAYAN_DRIVER_DIR}/server/*.c)
+    list(REMOVE_ITEM DAYAN_HOST_SOURCES ${DAYAN_DRIVER_DIR}/server/main.c)
+    add_library(dayan_host STATIC ${DAYAN_HOST_SOURCES}
+        ${DAYAN_DRIVER_DIR}/protocol.c src/dayan/service_output.c)
+    set_target_properties(dayan_host PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    target_include_directories(dayan_host PUBLIC ${DAYAN_DIR}/host/include
+        ${DAYAN_DRIVER_DIR}/hal ${DAYAN_DRIVER_DIR}/hal/include ${DAYAN_DRIVER_DIR}/server)
+    target_include_directories(dayan_host PRIVATE ${DAYAN_DRIVER_DIR} ${DAYAN_DRIVER_DIR}/runtime)
+    target_compile_options(dayan_host PRIVATE "-iquote${DAYAN_DIR}/device/include")
+    target_compile_definitions(dayan_host PRIVATE NPU_DAYAN_URAM_SIZE=0xc0000)
+    set_source_files_properties(${DAYAN_DRIVER_DIR}/protocol.c PROPERTIES
+        COMPILE_DEFINITIONS "npu_ipc_listen=sim_dayan_unused_ipc_listen")
+    set_source_files_properties(${DAYAN_DRIVER_DIR}/server/server.c PROPERTIES
+        COMPILE_DEFINITIONS "npu_service_open=sim_dayan_service_open;npu_service_rpc_kill_all_timeout=sim_dayan_shutdown_kill_all")
+    target_link_libraries(dayan_host PUBLIC Threads::Threads)
+    target_link_libraries(${TOP_NAME} PRIVATE dayan_host)
+    set_source_files_properties(
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/main/csrc/TestRvtsoc/main.cpp"
+        "${C_SRC_DIR}/dayan/dayan_autotest.cpp"
+        PROPERTIES COMPILE_DEFINITIONS "NPU_USE_DAYAN_BASE=1;NPU_DAYAN_ROOT=\"${DAYAN_DIR}\"")
+endif()
 target_include_directories(${TOP_NAME} PRIVATE
     ${INCLUDELIST_STR}
     ${RTL_DIR} ${C_SRC_DIR}

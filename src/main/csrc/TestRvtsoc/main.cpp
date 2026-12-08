@@ -26,6 +26,14 @@
 #endif
 #include "utils/fuse_driver.h"
 #include "utils/logger.h"
+#if NPU_USE_DAYAN_BASE
+#include "dayan/dayan_autotest.h"
+#include "utils/socket_guard.h"
+static std::unique_ptr<sim::SocketGuard> socket_guard;
+extern "C" int npu_ipc_listen(const char *path, unsigned backlog) {
+  return socket_guard ? socket_guard->listen_reserved(path, backlog) : -EINVAL;
+}
+#endif
 
 const size_t reset_cycles = 5;
 const std::filesystem::path log_path = "logs";
@@ -103,6 +111,9 @@ void run_next_cycle(uint64_t n, bool print_progress) {
   static double dram_time = 0;
   unsigned long realN = n;
   for (unsigned long i = 0; i < realN;) {
+#if NPU_USE_DAYAN_BASE
+    dayan_autotest_service_memory();
+#endif
     top->clock = 1;
     const uint64_t half_period = core_half_period_ps.load();
     npu_time += 2.0 * half_period / 1000.0;
@@ -261,11 +272,33 @@ int main(int argc, char **argv) {
   logger->set_level(spdlog::level::info);
 
   std::filesystem::create_directory(log_path);
-  std::filesystem::create_directory(mount_point);
-  fuse_thread = std::make_unique<std::thread>([mount_point]() {
-    const char *args[] = {"npu_fs", "-f", "-s", mount_point.c_str()};
-    FuseDriver::main(sizeof(args) / sizeof(args[0]), (char **)args);
-  });
+  const auto backend = getEnvOrDefault("SIM_BACKEND", "fuse");
+  if (backend == "fuse") {
+    std::filesystem::create_directory(mount_point);
+    fuse_thread = std::make_unique<std::thread>([mount_point]() {
+      const char *args[] = {"npu_fs", "-f", "-s", mount_point.c_str()};
+      FuseDriver::main(sizeof(args) / sizeof(args[0]), (char **)args);
+    });
+  } else if (backend != "dayan") {
+    logger->error("Unknown SIM_BACKEND: {}", backend);
+    return EXIT_FAILURE;
+  }
+#if NPU_USE_DAYAN_BASE
+  sim::Options dayan_options;
+  if (backend == "dayan") {
+    dayan_options.firmware = getEnvOrDefault("SIM_FIRMWARE",
+        NPU_DAYAN_ROOT "/build/device/npu-os.elf");
+    dayan_options.api = getEnvOrDefault("SIM_API_ELF",
+        NPU_DAYAN_ROOT "/build/device/npu-os-api.elf");
+    dayan_options.socket = getEnvOrDefault("DAYAN_SERVER_SOCKET", "/tmp/dayan-server.sock");
+    socket_guard = std::make_unique<sim::SocketGuard>(dayan_options.socket);
+  }
+#else
+  if (backend == "dayan") {
+    logger->error("Embedded Dayan requires ENABLE_DAYAN");
+    return EXIT_FAILURE;
+  }
+#endif
 
   signal(SIGINT, sigint_handler);
   signal(SIGTERM, sigint_handler);
@@ -314,6 +347,23 @@ int main(int argc, char **argv) {
   const bool use_tui = interface == "tui";
   int result = EXIT_SUCCESS;
   auto initialize = [&] {
+#if NPU_USE_DAYAN_BASE
+    if (backend == "dayan") {
+      dayan_server_start(dayan_options);
+      const auto deadline = std::chrono::steady_clock::now() +
+          std::chrono::milliseconds(dayan_options.timeout_ms);
+      while (!dayan_server_ready() && !dayan_server_finished() &&
+             !contextp->gotFinish() && !termination_requested &&
+             std::chrono::steady_clock::now() < deadline)
+        run_next_cycle(256, false);
+      if (!dayan_server_ready()) {
+        logger->error("Embedded Dayan startup failed");
+        result = EXIT_FAILURE;
+      } else {
+        logger->info("Embedded Dayan ready: {}", dayan_options.socket);
+      }
+    }
+#endif
   };
   cli_output_begin(use_tui);
   if (use_tui) {
@@ -327,6 +377,18 @@ int main(int argc, char **argv) {
         cli_shell();
     }
   }
+#if NPU_USE_DAYAN_BASE
+  if (backend == "dayan") {
+    dayan_server_request_shutdown();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!dayan_server_finished() && !contextp->gotFinish() &&
+           std::chrono::steady_clock::now() < deadline)
+      run_next_cycle(128, false);
+    dayan_autotest_cancel();
+    if (dayan_server_join() != EXIT_SUCCESS)
+      result = EXIT_FAILURE;
+  }
+#endif
   shutdown();
   if (fuse_thread && fuse_thread->joinable())
     fuse_thread->join();

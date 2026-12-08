@@ -43,6 +43,9 @@ private:
     std::queue<std::unique_ptr<AXIUtils::Data<dataBits>>> r;
   };
   RWQueue queue;
+  // Requests on each response channel share a FIFO and an AXI ID.
+  std::mutex read_mutex;
+  std::mutex write_mutex;
   std::mutex queue_mutex;
   std::condition_variable response_cv;
 
@@ -58,6 +61,7 @@ public:
   }
 
   ssize_t write(uint64_t addr, std::span<const uint8_t> data) {
+    std::lock_guard transaction(write_mutex);
     const size_t dataBytes = dataBits / 8;
 
     const size_t addr_offset = addr % dataBytes;
@@ -177,6 +181,7 @@ public:
   }
 
   std::unique_ptr<std::vector<uint8_t>> read(uint64_t addr, size_t size) {
+    std::lock_guard transaction(read_mutex);
     const size_t dataBytes = dataBits / 8;
 
     const size_t addr_offset = addr % dataBytes;

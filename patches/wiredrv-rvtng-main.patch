@@ -27,7 +27,7 @@ index 64fd124..bf75670 100644
    private val sramBroadcast = SramHelper.genBroadCastBundleTop()
    sramBroadcast := io.dft.toSramBroadCastBundle
 diff --git a/src/main/scala/wiredrv/backend/Decode.scala b/src/main/scala/wiredrv/backend/Decode.scala
-index 57b3f24..26aeaa5 100644
+index 57b3f24..49501f7 100644
 --- a/src/main/scala/wiredrv/backend/Decode.scala
 +++ b/src/main/scala/wiredrv/backend/Decode.scala
 @@ -68,59 +68,34 @@ class Decode(implicit p: CoreParams) extends Module {
@@ -105,6 +105,28 @@ index 57b3f24..26aeaa5 100644
    info.isRVT32 := isTensor32
    info.isRVT64 := isTensor64
    info.isLsu := decodeBits(2) === FuType.lsu
+@@ -155,7 +130,7 @@ class Decode(implicit p: CoreParams) extends Module {
+   io.out.rs1 := inst(19, 15)
+   io.out.rs2 := inst(24, 20)
+   io.out.rd := inst(11, 7)
+-  io.out.rdDataReg := Mux(isTensor64, inst(31, 27), inst(11, 7))
++  io.out.rdDataReg := inst(11, 7)
+   io.out.imm := imm
+   io.out.csrAddr := inst(31, 20)
+   io.out.exceptionValid := exceptionValid
+diff --git a/src/main/scala/wiredrv/backend/TensorIO.scala b/src/main/scala/wiredrv/backend/TensorIO.scala
+index 0b57d3b..066ef81 100644
+--- a/src/main/scala/wiredrv/backend/TensorIO.scala
++++ b/src/main/scala/wiredrv/backend/TensorIO.scala
+@@ -22,7 +22,7 @@ class TensorInst extends Bundle {
+   val instWord = UInt(64.W)
+   val rs1Data = UInt(64.W)
+   val rs2Data = UInt(64.W)
+-  // RVT64: rs3Data. RVT32: rd-as-source data.
++  // RVT32 and RVT64 use the rd field as a source where applicable.
+   val rdData = UInt(64.W)
+   val expectsResp = Bool()
+ }
 diff --git a/src/main/scala/wiredrv/bus/BusToAxi.scala b/src/main/scala/wiredrv/bus/BusToAxi.scala
 index 75e26b7..5b1b6f2 100644
 --- a/src/main/scala/wiredrv/bus/BusToAxi.scala

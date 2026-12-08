@@ -19,7 +19,7 @@
 [submodule "deps/RVTNG"]
 	path = deps/RVTNG
 	url = https://git.rvnpu.cn/rvtng-hw/RVTNG.git
-	branch = main
+	branch = opensource/v2
 [submodule "deps/YunSuan"]
 	path = deps/YunSuan
 	url = https://github.com/OpenXiangShan/YunSuan.git

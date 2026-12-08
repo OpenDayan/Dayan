@@ -184,6 +184,7 @@ object `package` extends SbtModule with ScalafmtModule {
   def genConfig = Task.Input { sys.props.getOrElse("config", "") }
   def genReplSeqMem = Task.Input { sys.props.getOrElse("repl-seq-mem", "") }
   def genDisVerif = Task.Input { sys.props.getOrElse("dis-verif", "") }
+  def genModulePrefix = Task.Input { sys.props.getOrElse("module-prefix", "") }
   def genAbsPath = Task.Input { sys.props.getOrElse("abs-path", "") }
   def gen = Task {
     val top = genTop()
@@ -206,6 +207,7 @@ object `package` extends SbtModule with ScalafmtModule {
         "--repl-seq-mem" -> replSeqMem,
         "--dis-verif" -> disVerif,
         "--abs-path" -> absPath,
+        "--module-prefix" -> genModulePrefix(),
       )
     BuildCtx.withFilesystemCheckerDisabled {
       Jvm.callProcess(

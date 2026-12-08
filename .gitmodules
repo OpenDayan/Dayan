@@ -18,7 +18,7 @@
 	url = https://github.com/OpenXiangShan-Nanhu/difftest
 [submodule "deps/RVTNG"]
 	path = deps/RVTNG
-	url = https://git.rvnpu.cn/rvtng-hw/RVTNG.git
+	url = https://github.com/OpenDayan/Dayan-Core.git
 	branch = opensource/v2
 [submodule "deps/YunSuan"]
 	path = deps/YunSuan

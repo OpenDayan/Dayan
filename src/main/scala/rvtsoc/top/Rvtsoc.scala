@@ -36,6 +36,7 @@ import dayan.rvtsoc.blackbox
 import dayan.rvtsoc.devices._
 
 import dayan.rvtsoc.devices.pmu._
+import dayan.rvtsoc.devices.simpleAtomicCache.{AtomicCacheTop, AtomicCacheParams}
 
 class RvtsocWrapper(implicit val p: Parameters) extends Module {
 
@@ -83,14 +84,33 @@ class Rvtsoc(implicit p: Parameters) extends Module {
   val lazyControlBlock = LazyModule(new ControlBlock)
   val controlBlock = Module(lazyControlBlock.module)
 
+  val atomicMasterAxip = tensorAxip.copy(hasAtop = true)
+  val atomicSlaveAxip = extAxip.copy(hasAtop = true)
+  val cacheMap = p(XbarParamsKey).atomicCacheControl.memoryMap
+  val atomicCache = Module(new AtomicCacheTop(
+    atomicSlaveAxip,
+    tensorAxip,
+    AtomicCacheParams(
+      cacheWindowBase = cacheMap.cacheWindowBase,
+      cacheWindowSize = cacheMap.cacheWindowSize,
+      backingMemoryBase = cacheMap.defaultBackingBase
+    )
+  ))
+  atomicCache.io.control <> controlBlock.io.atomicCache
+
   val systemXbarSlvp = genXbarSlvp(
-    Seq("front", "scalar", "tensor") ++
+    Seq("front", "scalar", "tensor", "atomic-backing") ++
       controlBlock.io.m_axi.map(_ => "debug"),
-    tensorAxip
+    atomicMasterAxip
   )
   val pmuBase = 0x30000L
   val pmuSize = nCores * PerformanceCounterUnit.EventsPerCore * 8
   val systemXbarMstp = Seq(
+    PortParams(
+      axip = atomicSlaveAxip,
+      name = "atomic-cache",
+      addr = p(XbarParamsKey).coherentAddrParams
+    ),
     PortParams(
       axip = controlAxip,
       async = Some(AsyncQueueParams()),
@@ -196,6 +216,8 @@ class Rvtsoc(implicit p: Parameters) extends Module {
 
   controlBlock.io.s_axi <> systemXbar.getMst("control")
   m_axi <> systemXbar.getMst("ext")
+  atomicCache.io.s_axi <> systemXbar.getMst("atomic-cache")
+  systemXbar.getSlv("atomic-backing") <> atomicCache.io.m_axi
 
   int <> lazyControlBlock.module.io.usr_int
 

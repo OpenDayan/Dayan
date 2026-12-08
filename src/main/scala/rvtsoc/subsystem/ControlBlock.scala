@@ -76,6 +76,8 @@ case class XDMAIOBundle(numInterrupts: Int) extends Bundle {
     val usr_irq_ack = Input(UInt(numInterrupts.W))
 }
 
+import dayan.rvtsoc.devices.atomicCache.{AtomicCacheControlIO, AtomicCacheControlRegs}
+
 class ControlBlock(implicit p: Parameters) extends LazyModule with HasDTS {
   val controlAxip = p(XbarParamsKey).controlAxip
   val frontAxip = p(XbarParamsKey).frontAxip
@@ -174,6 +176,11 @@ class ControlBlock(implicit p: Parameters) extends LazyModule with HasDTS {
     bootrom
   }
 
+  val atomicCacheControl = LazyModule(new AtomicCacheControlRegs(
+    p(XbarParamsKey).atomicCacheControl, controlAxip.dataBits / 8
+  ))
+  atomicCacheControl.node := xbar.node
+
   val bootAddrReg = p(BootAddrRegKey).map { params =>
     val reg =
       LazyModule(new BootAddrReg(params, controlAxip.dataBits / 8, nCores))
@@ -243,6 +250,7 @@ class ControlBlock(implicit p: Parameters) extends LazyModule with HasDTS {
   lazy val module = new ControlBlockImpl
   class ControlBlockImpl extends LazyModuleImp(this) {
     val io = IO(new Bundle {
+      val atomicCache = Flipped(new AtomicCacheControlIO(controlAxip.addrBits))
       val s_axi = Flipped(new AxiBundle(controlAxip))
       val scalar_ints_out = Output(
         Vec(
@@ -267,6 +275,7 @@ class ControlBlock(implicit p: Parameters) extends LazyModule with HasDTS {
     })
 
     utils.connectAxi(axiNode.out.head._1, io.s_axi)
+    io.atomicCache <> atomicCacheControl.module.io.control
 
     clint.map { lmod =>
       val rtcPeriod = p(RtcPeriodKey)

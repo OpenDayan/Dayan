@@ -1,3 +1,31 @@
+diff --git a/src/main/scala/wiredrv/WiredCore.scala b/src/main/scala/wiredrv/WiredCore.scala
+index 64fd124..bf75670 100644
+--- a/src/main/scala/wiredrv/WiredCore.scala
++++ b/src/main/scala/wiredrv/WiredCore.scala
+@@ -29,8 +29,9 @@ import xs.utils.sram.{SramCtrlBundle, SramHelper}
+ class WiredCoreIO(implicit p: CoreParams) extends Bundle {
+   val inst = Decoupled(new FetchPacket)
+   val mem = new AxiBundle(AxiSlvParamsCalc(Seq(
+-    AxiParams(addrBits = p.addrBits, idBits = 4, dataBits = p.outerBusWidth),
+-    AxiParams(addrBits = p.addrBits, idBits = 4, dataBits = p.outerBusWidth)
++    AxiParams(addrBits = p.addrBits, idBits = 4, dataBits = p.outerBusWidth, hasAtop = true),
++    AxiParams(addrBits = p.addrBits, idBits = 4, dataBits = p.outerBusWidth, hasAtop = true),
++    AxiParams(addrBits = p.addrBits, idBits = 4, dataBits = p.outerBusWidth, hasAtop = true)
+   )))
+   val hartId = Input(UInt(p.maxHartIdBits.W))
+   val mtip = Input(Bool())
+@@ -76,9 +77,9 @@ class WiredCore(implicit p: CoreParams) extends Module {
+   val backend = Module(new Backend)
+   val imemToAxi = Module(new BusToAxi(p.outerBusWidth))
+   val dmemToAxi = Module(new BusToAxi(p.innerBusWidth))
+-  val dmemAtomicToAxi = Module(new BusToAxi(p.outerBusWidth))
++  val dmemAtomicToAxi = Module(new BusToAxi(p.outerBusWidth, hasAtop = true))
+   val dmemWidthUp = Module(new AxiNarrowToWide(innerAxi, outerAxi, buffer = 4))
+-  val xbar = Module(new WiredAxiXbar(Seq(outerAxi, outerAxi, outerAxi)))
++  val xbar = Module(new WiredAxiXbar(Seq(outerAxi, outerAxi, outerAxi.copy(hasAtop = true))))
+ 
+   private val sramBroadcast = SramHelper.genBroadCastBundleTop()
+   sramBroadcast := io.dft.toSramBroadCastBundle
 diff --git a/src/main/scala/wiredrv/backend/Decode.scala b/src/main/scala/wiredrv/backend/Decode.scala
 index 57b3f24..26aeaa5 100644
 --- a/src/main/scala/wiredrv/backend/Decode.scala
@@ -78,9 +106,22 @@ index 57b3f24..26aeaa5 100644
    info.isRVT64 := isTensor64
    info.isLsu := decodeBits(2) === FuType.lsu
 diff --git a/src/main/scala/wiredrv/bus/BusToAxi.scala b/src/main/scala/wiredrv/bus/BusToAxi.scala
-index 75e26b7..ca27674 100644
+index 75e26b7..5b1b6f2 100644
 --- a/src/main/scala/wiredrv/bus/BusToAxi.scala
 +++ b/src/main/scala/wiredrv/bus/BusToAxi.scala
+@@ -21,10 +21,10 @@ import chisel3.util._
+ import xs.infra.axi._
+ import dayan.wiredrv.CoreParams
+ 
+-class BusToAxi(width: Int)(implicit p: CoreParams) extends Module {
++class BusToAxi(width: Int, hasAtop: Boolean = false)(implicit p: CoreParams) extends Module {
+   require(isPow2(width / 8), "Bus/AXI beat bytes must be power-of-two")
+ 
+-  private val axiP = AxiParams(addrBits = p.addrBits, idBits = 4, dataBits = width)
++  private val axiP = AxiParams(addrBits = p.addrBits, idBits = 4, dataBits = width, hasAtop = hasAtop)
+ 
+   val io = IO(new Bundle {
+     val in = Flipped(new BusBundle(width))
 @@ -128,6 +128,7 @@ class BusToAxi(width: Int)(implicit p: CoreParams) extends Module {
    io.out.w.bits.strb := reqMask
    io.out.w.bits.last := Mux(reqIsCas, wBeat === 1.U, true.B)

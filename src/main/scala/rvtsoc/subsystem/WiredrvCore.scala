@@ -36,6 +36,7 @@ class WiredrvCore(implicit p: config.Parameters) extends BaseScalarCore {
   val wiredCore = Module(new WiredCore)
 
   wiredCore.io.inst.ready := true.B
+  io.scalarCommit := wiredCore.io.inst.fire.asUInt
 
   wiredCore.io.hartId := io.hartId
   wiredCore.io.mtip := io.mtip

@@ -58,7 +58,7 @@ class FlexAxiXbar(
         val axiWtoN = Module(
           new AxiWideToNarrow(
             xds.params,
-            ds.params,
+            ds.params.copy(hasAtop = xds.params.hasAtop),
             2
           )
         )
@@ -69,7 +69,7 @@ class FlexAxiXbar(
         val axiNtoW = Module(
           new AxiNarrowToWide(
             xds.params,
-            ds.params,
+            ds.params.copy(hasAtop = xds.params.hasAtop),
             2
           )
         )

@@ -39,6 +39,7 @@ case class XbarParams(
     tensorDataBits: Int = 512,
     controlDataBits: Int = 64,
     // 0x00_0000_0000 - 0x00_0040_0000 control
+    // 0x00_0040_0000 - 0x00_0080_0000 coherent memory
     // 0x00_0080_0000 - 0x00_00c0_0000 uram
     // 0x00_8000_0000 - 0x10_0000_0000 mem
 
@@ -61,7 +62,7 @@ case class XbarParams(
 
     intrHandlerBase: Long = 0x2000
 ) {
-  val extIdBits = tensorIdBits + log2Ceil(4)
+  val extIdBits = tensorIdBits + log2Ceil(5)
   val uramIdBits = extIdBits
   val controlIdBits = extIdBits
 
@@ -81,7 +82,19 @@ case class XbarParams(
   val uramErrAddrSet = AddressSet(uram_tlerr_begin, 0xfff)
 
   val controlAddrParams = AddressParams(control_begin, control_end - control_begin)
-  val memAddrParams = AddressParams(ext_mem_begin, system_end - ext_mem_begin)
+  val memAddrParams = AddressParams(ext_mem_begin, ext_mem_end - ext_mem_begin)
+  val coherentAddrParams = AddressParams(control_end, uram_begin - control_end)
+  val atomicCacheControl = dayan.rvtsoc.devices.atomicCache.Params(
+    addrWidth = addrBits,
+    memoryMap = dayan.rvtsoc.devices.atomicCache.AtomicCacheMemoryMapParams(
+      cacheWindowBase = coherentAddrParams.base,
+      cacheWindowSize = coherentAddrParams.size,
+      controlBase = 0x4000,
+      backingRegionBase = ext_mem_begin,
+      backingRegionSize = memAddrParams.size,
+      defaultBackingBase = ext_mem_begin
+    )
+  )
   val uramAddrParams: (Int) => AddressParams = (i: Int) =>
     AddressParams(uram_begin + i * uram_size_per_core, uram_size_per_core)
   val uramAllAddrParams = AddressParams(uram_begin, uram_end - uram_begin)

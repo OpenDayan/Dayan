@@ -199,9 +199,9 @@ class Rvtsoc(implicit p: Parameters) extends Module {
   controlBlock.io.tensor_ints_in(0) := core.io.tensor_int_out
 
   val scalarAxiNtoW = Module(
-    new AxiNarrowToWide(
+    new AxiNarrowToWideV2(
       scalarAxip,
-      tensorAxip.copy(idBits = scalarAxip.idBits),
+      atomicMasterAxip.copy(idBits = scalarAxip.idBits),
       2
     )
   )

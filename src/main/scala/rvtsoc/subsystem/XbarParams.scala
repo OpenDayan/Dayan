@@ -31,7 +31,7 @@ case class XbarParams(
     addrBits: Int = 40,
     frontIdBits: Int = 6,
     tensorIdBits: Int = 8,
-    scalarIdBits: Int = 5,
+    scalarIdBits: Int = 6,
 
     frontDataBits: Int = 512,
     scalarDataBits: Int = 64,
@@ -68,7 +68,7 @@ case class XbarParams(
 
   val frontAxip = AxiParams(addrBits, frontIdBits, dataBits = frontDataBits)
   val frontDbgAxip = frontAxip.copy(idBits = extIdBits)
-  val scalarAxip = AxiParams(addrBits, scalarIdBits, dataBits = scalarDataBits)
+  val scalarAxip = AxiParams(addrBits, scalarIdBits, dataBits = scalarDataBits, hasAtop = true)
   val tensorAxip = AxiParams(addrBits, tensorIdBits, dataBits = tensorDataBits)
   val uramAxip = AxiParams(addrBits, uramIdBits, dataBits = uramDataBits)
   val controlAxip =

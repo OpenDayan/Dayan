@@ -10,10 +10,7 @@ SUBMODULES_MAP = {
         "dependencies/diplomacy",
         "dependencies/hardfloat",
     ],
-    "deps/AxiInfra": [
-        "dep/xs-utils",
-    ],
-    "deps/rvt": [
+    "deps/RVTNG": [
         "csrc/DRAMsim3",
     ],
 }

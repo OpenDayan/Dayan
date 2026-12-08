@@ -86,7 +86,7 @@ object Main {
            Array("-disable-layers=Verification")
          else Array())
     )
-    os.makeDir(infoPath)
+    os.makeDir.all(infoPath)
     freechips.rocketchip.util.ElaborationArtefacts.files.foreach {
       case (ext, contents) =>
         os.write.over(

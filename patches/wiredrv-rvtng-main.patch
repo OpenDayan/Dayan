@@ -1,0 +1,91 @@
+diff --git a/src/main/scala/wiredrv/backend/Decode.scala b/src/main/scala/wiredrv/backend/Decode.scala
+index 57b3f24..26aeaa5 100644
+--- a/src/main/scala/wiredrv/backend/Decode.scala
++++ b/src/main/scala/wiredrv/backend/Decode.scala
+@@ -68,59 +68,34 @@ class Decode(implicit p: CoreParams) extends Module {
+     Cat(Fill(p.xlen - fromBits, value(fromBits - 1)), value(fromBits - 1, 0))
+ 
+   val inst = io.inst
+-  val instWord = io.instWord
+   val decodeBits = ListLookup(inst, RV64IDecodeTable.decodeDefault, RV64IDecodeTable.table)
+   val isTensor32 = inst(6, 0) === "b0001011".U
+   val isTensor64 = inst(6, 0) === "b0111111".U
+   val isTensor = decodeBits(2) === FuType.tensor
+-  val tensorFunct3 = inst(14, 12)
+-  val tensor64Func = instWord(63, 56)
+-  val tensor64Sub = instWord(55, 52)
+-  val tensorRd = inst(11, 7)
+-  val isTcsrAccess32 = isTensor32 && inst(31, 27) === 0.U
+-  val isSbAccess32 = isTensor32 && inst(31, 27) === 1.U
+-  val isSbBar32Raw = isSbAccess32 && inst(24, 15) === 0.U && tensorFunct3 === "b101".U
+-  val isSbBar32 = isSbBar32Raw && inst(26, 25) =/= "b11".U
+-  val isControlAccess32 = isTcsrAccess32 || isSbAccess32
+-  val isTcsrRead32 = isTcsrAccess32 && tensorFunct3 === "b100".U
+-  val isSbRead32 = isSbAccess32 && tensorFunct3 === "b100".U
+-  val isRespRead32 = isTcsrRead32 || isSbRead32
+-  val isResp32 = isRespRead32 || isSbBar32
+-  val isTcsrWrite32 = isTcsrAccess32 && tensorFunct3 === "b000".U
+-  val isSbWrite32 = isSbAccess32 && tensorFunct3 === "b000".U
+-  val isControlWrite32 = isTcsrWrite32 || isSbWrite32
+-  val isTcsrAccess64 = isTensor64 && tensor64Func === "h80".U
+-  val isTcsrMask64 = isTensor64 && tensor64Func === "h81".U
+-  val isTcsrXchg64 = isTcsrAccess64
+-  val isSbProduce64 = isTensor64 && tensor64Func === "hff".U && tensor64Sub === 0.U
+-  val isSbBar64 = isTensor64 && tensor64Func === "hff".U && tensor64Sub === 1.U
+-  val isControlAccess64 = isTcsrAccess64 || isTcsrMask64 || isSbProduce64
+-  val isRespRead64 = isTcsrXchg64 || isTcsrMask64
+-  val isAsyncTensor = (isTensor32 && !isControlAccess32) || (isTensor64 && !isControlAccess64)
++  // RVT32 base instructions use bits [26:13] for the TCSR address.
++  // Bit 12 selects reads and scoreboard barriers, both of which return rd.
++  val tensorBase = isTensor32 && inst(31, 27) === 0.U
++  val tensorRead = tensorBase && inst(12)
++  val tensorUnit = inst(26, 23)
++  val tensorAddress = inst(22, 13)
++  val tensorBarrier = tensorRead && tensorUnit === 0.U &&
++    tensorAddress >= 1.U && tensorAddress <= 4.U
+ 
+   val info = WireInit(0.U.asTypeOf(new DecodeInfo))
+-  info.src1Type := MuxCase(decodeBits(0), Seq(
+-    isControlAccess32 -> SrcType.none,
+-    (isTcsrAccess64 || isTcsrMask64) -> SrcType.reg,
+-    (isSbProduce64 || isSbBar64) -> SrcType.none
+-  ))
+-  info.src2Type := MuxCase(decodeBits(1), Seq(
+-    isControlAccess32 -> SrcType.none,
+-    isControlAccess64 -> SrcType.none,
+-    isSbBar64 -> SrcType.none
+-  ))
++  info.src1Type := Mux(tensorBase, SrcType.none, decodeBits(0))
++  info.src2Type := Mux(tensorBase, SrcType.none, decodeBits(1))
+   info.fuType := decodeBits(2)
+   info.fuOpType := decodeBits(3)
+-  info.rwen := Mux(isTensor, isResp32 || isRespRead64, decodeBits(4)(0))
++  info.rwen := Mux(isTensor, tensorRead, decodeBits(4)(0))
+   info.selImm := decodeBits(5)
+   info.flushPipe := decodeBits(6)(0)
+-  info.illegal := decodeBits(7)(0) || isSbBar64 || (isSbBar32Raw && !isSbBar32)
++  info.illegal := decodeBits(7)(0)
+   info.rs1en := info.src1Type === SrcType.reg
+   info.rs2en := info.src2Type === SrcType.reg
+   info.rden := info.rwen
+-  info.rdDataAsSrc := isTensor && (isControlWrite32 || isSbBar32 || isAsyncTensor || isTensor64)
+-  info.tensorExpectsResp := isTensor && (isResp32 || isRespRead64)
+-  info.tensorBlocksPipe := isTensor && isSbBar32
++  info.rdDataAsSrc := isTensor && !tensorRead
++  info.tensorExpectsResp := isTensor && (tensorRead)
++  info.tensorBlocksPipe := isTensor && tensorBarrier
+   info.isRVT32 := isTensor32
+   info.isRVT64 := isTensor64
+   info.isLsu := decodeBits(2) === FuType.lsu
+diff --git a/src/main/scala/wiredrv/bus/BusToAxi.scala b/src/main/scala/wiredrv/bus/BusToAxi.scala
+index 75e26b7..ca27674 100644
+--- a/src/main/scala/wiredrv/bus/BusToAxi.scala
++++ b/src/main/scala/wiredrv/bus/BusToAxi.scala
+@@ -128,6 +128,7 @@ class BusToAxi(width: Int)(implicit p: CoreParams) extends Module {
+   io.out.w.bits.strb := reqMask
+   io.out.w.bits.last := Mux(reqIsCas, wBeat === 1.U, true.B)
+   io.out.w.bits.user := 0.U
++  io.out.w.bits.poison := 0.U
+   io.out.b.ready := (state === sWriteResp && io.in.d.ready) ||
+     (state === sAtomicResp && !atomicBSeen)
+ 

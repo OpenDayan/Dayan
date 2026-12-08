@@ -68,9 +68,10 @@ if(ENABLE_DAYAN)
         ${DAYAN_DRIVER_DIR}/hal/backend/*/*.c
         ${DAYAN_DRIVER_DIR}/runtime/*.c
         ${DAYAN_DRIVER_DIR}/server/*.c)
-    list(REMOVE_ITEM DAYAN_HOST_SOURCES ${DAYAN_DRIVER_DIR}/server/main.c)
+    list(REMOVE_ITEM DAYAN_HOST_SOURCES ${DAYAN_DRIVER_DIR}/server/main.c
+        ${DAYAN_DRIVER_DIR}/hal/backend/inprocess/inprocess.c)
     add_library(dayan_host STATIC ${DAYAN_HOST_SOURCES}
-        ${DAYAN_DRIVER_DIR}/protocol.c src/dayan/service_output.c)
+        ${DAYAN_DRIVER_DIR}/protocol.c src/dayan/service_output.c src/dayan/shared_backend.c)
     set_target_properties(dayan_host PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
     target_include_directories(dayan_host PUBLIC ${DAYAN_DIR}/host/include
         ${DAYAN_DRIVER_DIR}/hal ${DAYAN_DRIVER_DIR}/hal/include ${DAYAN_DRIVER_DIR}/server)

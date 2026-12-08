@@ -27,6 +27,7 @@ import freechips.rocketchip.tile.MaxHartIdBits
 import xs.infra.axi.{ExtAxiBundle, AxiBundle}
 import rvtng.top.{RVTNGTop, TensorInst, TensorResp}
 import rvtng.res.{ResourceGlobalMgr, ShareResourcePort}
+import rvtng.utils.RVTPerfEvent
 import rvtng.bus.AXI4URAMSwizzleMBS
 import xs.utils.sram.SramHelper
 
@@ -47,6 +48,7 @@ class BaseScalarCore(implicit p: Parameters) extends Module {
     val meip = Input(Bool())
     val debug = Input(Bool())
     val time = Input(ValidIO(UInt(64.W)))
+    val scalarCommit = Output(UInt(2.W))
     val tensorInst = Decoupled(new TensorInst)
     val tensorResp = Flipped(Decoupled(new TensorResp))
   })
@@ -64,6 +66,7 @@ class BaseRvtngCore(implicit p: Parameters) extends Module {
     val instResp = Decoupled(new TensorResp)
     val sharedResource = new ShareResourcePort
     val interrupt = Output(Bool())
+    val perf = Output(new RVTPerfEvent)
     val m_axi = new AxiBundle(tensorAxip)
     val s_axi = Flipped(new AxiBundle(uramAxip))
   })
@@ -86,6 +89,7 @@ class RvtngCore(implicit p: Parameters) extends BaseRvtngCore {
   io.instResp <> rvtng.instResp
   io.sharedResource <> rvtng.sharedResource
   io.interrupt := rvtng.interrupt
+  io.perf := rvtng.perf
 
   utils.connectAxi(io.m_axi, rvtng.axi4.head)
   utils.connectAxi(rvtng.axi4s, io.s_axi)
@@ -113,6 +117,8 @@ class BaseNpuCore(implicit p: Parameters) extends Module {
         val debug = Bool()
       }
     )
+    val perf = Output(new RVTPerfEvent)
+    val scalarCommit = Output(UInt(2.W))
     val tensor_int_out = Output(new Bool())
     val time = Input(ValidIO(UInt(64.W)))
   })
@@ -148,5 +154,7 @@ class NpuCore(implicit p: Parameters) extends BaseNpuCore {
   resources.io.clients.head <> tensorCore.io.sharedResource
   resources.io.clear := 0.U
   io.tensor_int_out := tensorCore.io.interrupt
+  io.perf := tensorCore.io.perf
+  io.scalarCommit := scalarCore.io.scalarCommit
 
 }

@@ -12,7 +12,7 @@ English Readme is [here](readme.md).
 
 大衍是一款异构 NPU。每个 Dayan NPU 核由一个标量核（负责控制流与指令发射）和一个张量核（负责矩阵、向量与 DMA 计算）组成。SoC 对外提供一个前向（slave）AXI 端口供主机下发任务，以及一个主（master）AXI 端口访问外部存储；片上系统总线在各个核、控制块与外部世界之间路由数据。
 
-标量核（[WiredRV](https://github.com/OpenDayan/WiredRV)）与张量核（[Dayan-Core](https://github.com/OpenDayan/Dayan-Core)）在独立仓库中开发，并以子模块形式引入本仓库。
+标量核（[WiredRV](https://github.com/OpenDayan/WiredRV)）与张量核（RVTNG `main`，版本由 `deps/RVTNG` 固定）在独立仓库中开发，并以子模块形式引入本仓库。
 
 大衍 SoC 微架构概览：
 ![rvtng-architecture](images/rvtng-architecture.svg)
@@ -46,13 +46,15 @@ English Readme is [here](readme.md).
 
 ## 更新依赖
 
-大衍依赖若干 git 子模块（如 `rocket-chip`、`AxiInfra`、`WiredRV`、张量核 `rvt` 以及 `difftest`）。克隆本仓库后，请递归地初始化并更新它们：
+大衍依赖若干 git 子模块（如 `rocket-chip`、`AxiInfra`、`WiredRV`、张量核 `RVTNG` 以及 `difftest`）。克隆本仓库后，请递归地初始化并更新它们：
 
 ```bash
 make deps
 ```
 
-`scripts/update-submodules.py` 还会递归进入每个依赖自身的嵌套子模块。
+`make deps` 同时初始化所需的嵌套子模块，并应用 WiredRV 补丁。
+
+默认单核配置配有 768 KiB URAM，FP8 理论峰值为 2.048 TFLOPS @ 1 GHz。
 
 ## 生成 Verilog
 
@@ -67,7 +69,7 @@ make deps
 * 项目使用 `mill` 进行编译，因此需要安装 `mill`，详见 [mill 安装指南](https://mill-build.org/)。
 * 克隆本项目，运行 `make deps` 以初始化本仓库引用的子模块。
 * 安装开源 verilog 仿真器 [Verilator](https://verilator.org/guide/latest/)。若不在默认路径下，请设置 `VERILATOR_ROOT` 环境变量。
-* 仿真器还依赖 `cmake`、`clang`/`clang++`，以及系统库 `fuse3`、`libzstd` 与 `zlib`。
+* 仿真器还依赖 `cmake`、`clang`/`clang++`，FTXUI 7，以及系统库 `fuse3`、`libzstd` 与 `zlib`。
 
 ### 运行仿真
 
@@ -92,6 +94,13 @@ make deps
 make sim-config
 make sim -j
 ```
+
+### 使用内联 Dayan 服务
+
+用 `make -C deps/dayan-base/device URAM_SIZE=0x000c0000 all` 构建 768 KiB 配置的固件。
+运行 `SIM_BACKEND=dayan SIM_INTERFACE=tui make sim` 启动 BL1 和内联服务。
+自动回归可以设置 `SIM_INTERFACE=run`，并让主机 demo 使用同一个 `DAYAN_SERVER_SOCKET`（默认 `/tmp/dayan-server.sock`）。
+`SIM_FIRMWARE` 和 `SIM_API_ELF` 可覆盖固件路径。TUI 中执行 `pcu 10k` 可采集 10,000 个周期的 PMU 数据。
 
 ## 开发
 

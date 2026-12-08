@@ -46,7 +46,9 @@ object Main {
       @arg(
         name = "abs-path",
         doc = "absolute path for filelist"
-      ) absPath: String = "false"
+      ) absPath: String = "false",
+      @arg(name = "module-prefix", doc = "prefix added to generated Chisel module names")
+      modulePrefix: String = ""
   ) = {
     val outputPath = os.pwd / "generated" / s"$top-$config"
     val filelistPath = outputPath / "filelist.f"
@@ -60,12 +62,14 @@ object Main {
     val p: Parameters =
       Class.forName("dayan.rvtsoc.config." + config).newInstance.asInstanceOf[Config]
     ChiselStage.emitSystemVerilog(
-      Class
-        .forName("dayan.rvtsoc.top." + top)
-        .getConstructor(classOf[Parameters])
-        .newInstance(p) match {
-        case m: RawModule   => m
-        case lm: LazyModule => LazyModule(lm).module
+      withModulePrefix(modulePrefix, includeSeparator = false) {
+        Class
+          .forName("dayan.rvtsoc.top." + top)
+          .getConstructor(classOf[Parameters])
+          .newInstance(p) match {
+          case m: RawModule   => m
+          case lm: LazyModule => LazyModule(lm).module
+        }
       },
       firtoolOpts = Array(
         "--disable-annotation-unknown",
@@ -109,7 +113,7 @@ object Main {
           val name = os.RelPath(_name)
           if (
             name.toString().startsWith("GENERIC_RAM_") ||
-            name.toString().startsWith("sram_array_") ||
+            name.toString().startsWith(s"${modulePrefix}sram_array_") ||
             name.toString() == "EICG_wrapper.v"
           ) {
             os.move(outputPath / name, outputPath / "wrappers" / name)

@@ -1,7 +1,6 @@
 #include <laserpants/dotenv/dotenv.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <verilated.h>
-#include <verilated_fst_c.h>
 
 #include <chrono>
 #include <csignal>
@@ -11,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <limits>
 
 #include "VTestRvtsoc.h"
 #include "cliUtils.h"
@@ -21,7 +21,9 @@
 #include "spdlog/spdlog.h"
 #include "utils/bar.h"
 #include "utils/config.h"
+#if VM_TRACE_FST
 #include "utils/fst_snapshot.h"
+#endif
 #include "utils/fuse_driver.h"
 #include "utils/logger.h"
 
@@ -42,6 +44,7 @@ std::shared_ptr<FstHistoryWriter> fst_writer = nullptr;
 std::unique_ptr<std::thread> fuse_thread;
 // static uint64_t dump_offset;
 std::atomic_bool is_shutting_down = false;
+std::atomic_bool termination_requested = false;
 const size_t max_cycle = 100'000'000;
 
 const uint64_t bootrom_base = 0x10000;
@@ -67,7 +70,7 @@ void shutdown() {
     fst_writer = nullptr;
   }
 #endif
-  if (!FuseDriver::session_exited()) {
+  if (fuse_thread && !FuseDriver::session_exited()) {
     logger->info("Try to stop fuse thread...");
     FuseDriver::session_stop();
   }
@@ -77,6 +80,11 @@ void shutdown() {
 std::atomic<uint32_t> stopFlag = 0;
 // ctrl-C handler
 void sigint_handler(int signum) {
+  if (signum == SIGTERM) {
+    termination_requested = true;
+    stopFlag = 2;
+    return;
+  }
   stopFlag += 2;
   if (signum == SIGINT && stopFlag <= 4) {
     logger->info("Caught interrupt signal {} (SIGINT), stopping simulation...",
@@ -96,7 +104,8 @@ void run_next_cycle(uint64_t n, bool print_progress) {
   unsigned long realN = n;
   for (unsigned long i = 0; i < realN;) {
     top->clock = 1;
-    npu_time += npu_cycle;
+    const uint64_t half_period = core_half_period_ps.load();
+    npu_time += 2.0 * half_period / 1000.0;
     while (npu_time > dram_time) {
       DDR4Mod.tick();
       dram_time += dram_cycle;
@@ -116,15 +125,16 @@ void run_next_cycle(uint64_t n, bool print_progress) {
 #endif
     contextp->timeInc(1);
 
+    static uint64_t cycles = 0, time_ps = 0;
+    time_ps += 2 * half_period;
+    ++cycles;
+    cli_perf_note_cycle(cycles, cycles, time_ps);
     i++;
     if (print_progress) {
       print_progress_with_speed_multithread(i, realN, 0);
-
-      if (stopFlag != 0) {
-        if ((--stopFlag) == 1)
-          break;
-      }
     }
+    if (stopFlag || contextp->gotFinish())
+      break;
   }
 
   if (print_progress) {
@@ -138,6 +148,11 @@ void run_next_cycle(uint64_t n, bool print_progress) {
     }
     stopFlag = 0;
   }
+  stopFlag = 0;
+}
+
+void run_continuous(bool) {
+  run_next_cycle(std::numeric_limits<uint64_t>::max(), false);
 }
 
 auto get_now() {
@@ -246,25 +261,14 @@ int main(int argc, char **argv) {
   logger->set_level(spdlog::level::info);
 
   std::filesystem::create_directory(log_path);
-  // fuse filesystem
-  __attribute__((unused)) int ret =
-      system((char *)("umount " + mount_point.string()).c_str());
-  // mkdir
   std::filesystem::create_directory(mount_point);
-
-  const char *fuse_argv[] = {
-      "npu_fs",
-      "-f", // foreground
-      "-s", // single-threaded
-      // "-d",        // enable debug output
-      mount_point.c_str() // mount point
-  };
-  auto fuse_thread = std::make_unique<std::thread>([&]() {
-    FuseDriver::main(sizeof(fuse_argv) / sizeof(fuse_argv[0]),
-                     (char **)fuse_argv);
+  fuse_thread = std::make_unique<std::thread>([mount_point]() {
+    const char *args[] = {"npu_fs", "-f", "-s", mount_point.c_str()};
+    FuseDriver::main(sizeof(args) / sizeof(args[0]), (char **)args);
   });
 
   signal(SIGINT, sigint_handler);
+  signal(SIGTERM, sigint_handler);
   signal(SIGABRT, sigint_handler);
   signal(SIGSEGV, sigint_handler);
 
@@ -306,22 +310,27 @@ int main(int argc, char **argv) {
   logger->info("Starting main CLI loop...");
   // std::thread test_thread(test_thread_entry);
   // test_thread.detach();
-  cli_main();
-  // run_until_success();
-  for (int tryI = 0; true; tryI++) {
-    shutdown();
-    if (FuseDriver::session_exited()) {
-      fuse_thread->detach();
-      break;
+  const auto interface = getEnvOrDefault("SIM_INTERFACE", isatty(STDIN_FILENO) ? "tui" : "cli");
+  const bool use_tui = interface == "tui";
+  int result = EXIT_SUCCESS;
+  auto initialize = [&] {
+  };
+  cli_output_begin(use_tui);
+  if (use_tui) {
+    cli_main(initialize);
+  } else {
+    initialize();
+    if (result == EXIT_SUCCESS) {
+      if (interface == "run")
+        run_continuous(false);
+      else
+        cli_shell();
     }
-    if (tryI >= 100) {
-      logger->error("FUSE did not exit after 10s, forcing shutdown...");
-      break;
-    }
-    if (tryI % 10 == 0)
-      logger->warn("Waiting for FUSE to exit... ({}s)", tryI / 10);
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
-
-  return EXIT_SUCCESS;
+  shutdown();
+  if (fuse_thread && fuse_thread->joinable())
+    fuse_thread->join();
+  cli_output_end();
+  top->final();
+  return result;
 }

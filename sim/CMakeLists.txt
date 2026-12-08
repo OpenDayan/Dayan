@@ -19,6 +19,8 @@ pkg_check_modules(FUSE3 REQUIRED fuse3)
 pkg_check_modules(ZSTD REQUIRED libzstd)
 
 find_package(ZLIB REQUIRED)
+find_package(ftxui 7 CONFIG REQUIRED)
+configure_file(src/test_rvtsoc_config.h.in test_rvtsoc_config.h @ONLY)
 
 set(TOP_NAME "TestRvtsoc" CACHE STRING "Top module")
 message(STATUS "TOP_NAME: ${TOP_NAME}")
@@ -49,7 +51,7 @@ file(STRINGS ${INCLUDELIST} INCLUDELIST_STR)
 set(V_SOURCES ${RTL_DIR}/${TOP_NAME}.sv)
 
 set(C_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
-file(GLOB_RECURSE C_SOURCES ${C_SRC_DIR}/*.cpp ${C_SRC_DIR}/*.h)
+file(GLOB_RECURSE C_SOURCES CONFIGURE_DEPENDS ${C_SRC_DIR}/*.cpp ${C_SRC_DIR}/*.h)
 
 # cpp
 set(DRAMSIM3_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../deps/RVTNG/csrc/DRAMsim3)
@@ -59,6 +61,7 @@ add_executable(${TOP_NAME} ${C_SOURCES})
 target_include_directories(${TOP_NAME} PRIVATE
     ${INCLUDELIST_STR}
     ${RTL_DIR} ${C_SRC_DIR}
+    ${CMAKE_CURRENT_BINARY_DIR}
     ${DRAMSIM3_DIR}/ext/headers
     ${FUSE3_INCLUDE_DIRS}
     ${ZSTD_INCLUDE_DIRS}
@@ -66,10 +69,11 @@ target_include_directories(${TOP_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/dotenv-cpp/include
 )
 target_link_libraries(${TOP_NAME} PRIVATE dramsim3 ${FUSE3_LIBRARIES} ${ZSTD_LIBRARIES} ${ZLIB_LIBRARIES})
+target_link_libraries(${TOP_NAME} PRIVATE ftxui::component ftxui::dom ftxui::screen)
 # target_link_options(${TOP_NAME} PRIVATE -static)
 
 # verilator
-set(V_ARGS -f ${VERILOG_FILELIST} --timescale 1ns/1ps -Wno-fatal --max-num-width 1048576 --timing -O3 --x-assign fast --x-initial fast --output-split 10000 --output-split-cfuncs 100 -CFLAGS -O3 -CFLAGS "-march=native"
+set(V_ARGS +define+DYPMUDPI -f ${VERILOG_FILELIST} --timescale 1ns/1ps -Wno-fatal --max-num-width 1048576 --timing -O3 --x-assign fast --x-initial fast --output-split 10000 --output-split-cfuncs 100 -CFLAGS -O3 -CFLAGS "-march=native"
 -CFLAGS -DVL_USER_FATAL -CFLAGS -DVL_USER_STOP)
 
 # threads for simulation

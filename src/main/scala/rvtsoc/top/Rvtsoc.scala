@@ -35,16 +35,19 @@ import dayan.rvtsoc.subsystem.utils.genXbarSlvp
 import dayan.rvtsoc.blackbox
 import dayan.rvtsoc.devices._
 
+import dayan.rvtsoc.devices.pmu._
+import dayan.rvtsoc.devices.simpleAtomicCache.{AtomicCacheTop, AtomicCacheParams}
+
 class RvtsocWrapper(implicit val p: Parameters) extends Module {
 
   val rvtsoc = Module(new Rvtsoc)
 
   val s_axi = IO(
     Flipped(
-      new ExtAxiBundle(rvtsoc.frontAxip.copy(atomicBits = 0, addrBits = 32))
+      new ExtAxiBundle(rvtsoc.frontAxip.copy(hasAtop = false, addrBits = 32))
     )
   )
-  val m_axi = IO(new ExtAxiBundle(rvtsoc.extAxip.copy(atomicBits = 0)))
+  val m_axi = IO(new ExtAxiBundle(rvtsoc.extAxip.copy(hasAtop = false)))
   val int = IO(rvtsoc.int.cloneType)
 
   rvtsoc.s_axi <> s_axi
@@ -81,17 +84,47 @@ class Rvtsoc(implicit p: Parameters) extends Module {
   val lazyControlBlock = LazyModule(new ControlBlock)
   val controlBlock = Module(lazyControlBlock.module)
 
+  val atomicMasterAxip = tensorAxip.copy(hasAtop = true)
+  val atomicSlaveAxip = extAxip.copy(hasAtop = true)
+  val cacheMap = p(XbarParamsKey).atomicCacheControl.memoryMap
+  val atomicCache = Module(new AtomicCacheTop(
+    atomicSlaveAxip,
+    tensorAxip,
+    AtomicCacheParams(
+      cacheWindowBase = cacheMap.cacheWindowBase,
+      cacheWindowSize = cacheMap.cacheWindowSize,
+      backingMemoryBase = cacheMap.defaultBackingBase
+    )
+  ))
+  atomicCache.io.control <> controlBlock.io.atomicCache
+
   val systemXbarSlvp = genXbarSlvp(
-    Seq("front", "scalar", "tensor") ++
+    Seq("front", "scalar", "tensor", "atomic-backing") ++
       controlBlock.io.m_axi.map(_ => "debug"),
-    tensorAxip
+    atomicMasterAxip
   )
+  val pmuBase = 0x30000L
+  val pmuSize = nCores * PerformanceCounterUnit.EventsPerCore * 8
   val systemXbarMstp = Seq(
+    PortParams(
+      axip = atomicSlaveAxip,
+      name = "atomic-cache",
+      addr = p(XbarParamsKey).coherentAddrParams
+    ),
+    PortParams(
+      axip = controlAxip,
+      async = Some(AsyncQueueParams()),
+      name = "pmu",
+      addr = AddressParams(pmuBase, pmuSize)
+    ),
     PortParams(
       axip = controlAxip,
       async = Some(AsyncQueueParams()),
       name = "control",
-      addr = controlAddrParams
+      addr = AddressParams(
+        controlAddrParams.base, pmuBase - controlAddrParams.base,
+        extras = Seq((pmuBase + pmuSize) -> (controlAddrParams.base + controlAddrParams.size - pmuBase - pmuSize))
+      )
     ),
     PortParams(
       axip = uramAxip,
@@ -119,15 +152,56 @@ class Rvtsoc(implicit p: Parameters) extends Module {
     p(NpuCoreParamsKey).map { _ => new NpuCore }.getOrElse(new blackbox.NpuCore)
   )
 
+  val pmuEvents = Wire(new ClusterPerformanceEvent(nExtPorts = 1))
+  pmuEvents.core := core.io.perf
+  pmuEvents.scalarCommit := core.io.scalarCommit
+  pmuEvents.axiSlave.read := core.io.s_axi_tensor.rvalid && core.io.s_axi_tensor.rready
+  pmuEvents.axiSlave.write := core.io.s_axi_tensor.wvalid && core.io.s_axi_tensor.wready
+  pmuEvents.axiMasters.head.read := m_axi.rvalid && m_axi.rready
+  pmuEvents.axiMasters.head.write := m_axi.wvalid && m_axi.wready
+
+  val pmuAddresses = PerformanceCounterUnit.localEventAddresses(nCores, nExtPorts = 1)
+  val pcu = Module(new PerformanceCounter(nCores, pmuAddresses, pmuBase, controlAxip))
+  pcu.io.axi <> systemXbar.getMst("pmu")
+
+  val corePmu = Module(new PMULocalCounter("core0", pmuAddresses(0)))
+  corePmu.increments := PMULocalCounter.packIncrements(
+    PerformanceCounterUnit.coreEventLeaves(pmuEvents).map(_._2)
+  )
+  val uncorePmu = Module(new PMULocalCounter("uncore", pmuAddresses(1), dpiResetOwner = true))
+  uncorePmu.increments := PMULocalCounter.packIncrements(
+    PerformanceCounterUnit.uncoreEventLeaves(pmuEvents).map(_._2)
+  )
+  val cyclePmu = Module(new PMULocalCounter("hart0_cycles", pmuAddresses(2), emitDpi = false))
+  cyclePmu.increments := 1.U
+
+  Seq(corePmu, uncorePmu, cyclePmu).zipWithIndex.foreach { case (local, i) =>
+    local.clock := clock
+    local.reset := reset.asAsyncReset
+    local.update := pcu.io.update
+    pcu.io.localAcks(i) := local.updateAck
+    pcu.io.localFaults(i) := local.snapshotFault
+    val target = pcu.io.localReads(i)
+    local.targetClock := clock
+    local.targetReset := reset.asAsyncReset
+    local.readReqValid := target.req.valid
+    local.readReqIndex := target.req.bits
+    target.req.ready := local.readReqReady
+    target.resp.valid := local.readRespValid
+    target.resp.bits := local.readRespBits
+    local.readRespReady := target.resp.ready
+  }
+
+  core.io.resourceClear := controlBlock.io.resourceClear
   core.io.hartId := 0.U
   core.io.scalar_int_in := controlBlock.io.scalar_ints_out(0)
   core.io.time := controlBlock.io.mtime.get
   controlBlock.io.tensor_ints_in(0) := core.io.tensor_int_out
 
   val scalarAxiNtoW = Module(
-    new AxiNarrowToWide(
+    new AxiNarrowToWideV2(
       scalarAxip,
-      tensorAxip,
+      atomicMasterAxip.copy(idBits = scalarAxip.idBits),
       2
     )
   )
@@ -143,6 +217,8 @@ class Rvtsoc(implicit p: Parameters) extends Module {
 
   controlBlock.io.s_axi <> systemXbar.getMst("control")
   m_axi <> systemXbar.getMst("ext")
+  atomicCache.io.s_axi <> systemXbar.getMst("atomic-cache")
+  systemXbar.getSlv("atomic-backing") <> atomicCache.io.m_axi
 
   int <> lazyControlBlock.module.io.usr_int
 

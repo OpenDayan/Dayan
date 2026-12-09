@@ -21,35 +21,59 @@ import chisel3.util._
 
 import org.chipsalliance.cde.config._
 
-import dayan.rvtng.vec.VecParams
-import dayan.rvtng.neomat.{MatComputeType, MatParams}
-import dayan.rvtng.dma.DMAParams
-import dayan.rvtng.bus.TLBundleParameters
-import dayan.rvtng.vpu._
+import rvtng.flexvec.VecParams
+import rvtng.neovec.{VecParams => NeoVecParams}
+import rvtng.neomat.MatParams
+import rvtng.neodma.NeoDMAParams
+import rvtng.neouram.URAMParms
+import rvtng.top.RVTNGTopConfig
+import rvtng.bus.AXI4URAMUser
+
+import freechips.rocketchip.amba.axi4._
 
 import dayan.rvtsoc.subsystem.XbarParamsKey
 
 case class RvtngParams(
-    // matParams: MatParams = MatParams(cM = 16, cN = 8, cK = 32), // 8T @ 1G
-    matParams: MatParams = MatParams(cM = 8, cN = 8, cK = 32, computeType = MatComputeType.Int8), // 4T @ 1G
+    matParams: MatParams = MatParams(cM = 4, cN = 8, cK = 32), // 2T FP8 @ 1 GHz
+    dmaParams: NeoDMAParams = NeoDMAParams(),
     vecParams: VecParams = VecParams(),
-    dmaParams: DMAParams = DMAParams(),
-    vpuParams: VpuParams = VpuParams(),
-    tlSourceBits: Int = 9
+    vecBytes: Int = 32,
+    uramParams: URAMParms = URAMParms(),
+    axiAddrBits: Int = 40,
+    uramIdBits: Int = 9,
+    config: RVTNGTopConfig = RVTNGTopConfig()
 ) {
-  val tlParms = TLBundleParameters(
-    addressBits = dmaParams.addressBits,
-    dataBits = 256,
-    sourceBits = tlSourceBits,
-    sinkBits = 1,
-    sizeBits = log2Ceil(256 / 8),
-    hasBCE = false
+  val uramAddrBits: Int = uramParams.addrWidth
+
+  require(
+    uramAddrBits < axiAddrBits,
+    s"local URAM address width $uramAddrBits must be smaller than the $axiAddrBits-bit AXI address"
   )
+
+  val axi4sParms = AXI4URAMUser.bundleParameters(
+    addrBits = axiAddrBits,
+    dataBits = dmaParams.dataBits,
+    idBits = uramIdBits
+  )
+  val macroParams = NeoVecParams(uramParms = uramParams, vecBytes = vecBytes)
 }
 
 case object RvtngParamsKey extends Field[Option[RvtngParams]](None)
 
 class RvtngConfig
     extends Config((site, here, up) => { case RvtngParamsKey =>
-      Some(RvtngParams(tlSourceBits = up(XbarParamsKey).uramAxip.idBits + 1))
+      val xbar = up(XbarParamsKey)
+      val uramParams = URAMParms(uramBank = 16)
+      Some(
+        RvtngParams(
+          matParams = MatParams(cM = 4, cN = 8, cK = 32, uramParms = uramParams),
+          dmaParams = NeoDMAParams(addressBits = xbar.tensorAxip.addrBits,
+            log2MaxOutStanding = xbar.tensorIdBits, uramParams = uramParams),
+          vecParams = VecParams(maxVecGroup = 1, uramParms = uramParams),
+          vecBytes = 32,
+          axiAddrBits = xbar.uramAxip.addrBits,
+          uramIdBits = xbar.uramAxip.idBits,
+          uramParams = uramParams
+        )
+      )
     })

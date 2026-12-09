@@ -62,6 +62,29 @@ object `package` extends SbtModule with ScalafmtModule {
       def scalaReflectMvn = v.scalaReflectVersions(chiselVersion)
     }
 
+    object `xs-utils` extends CommonSbtModule {
+      override def moduleDeps =
+        super.moduleDeps ++ Seq(`rocket-chip`)
+      override def scalacOptions =
+        super.scalacOptions() ++ Seq(
+          "-Ymacro-annotations",
+          "-Ytasty-reader"
+        )
+      override def allSourceFiles = Task {
+        super
+          .allSourceFiles()
+          .filter { pr => pr.path.toString.contains("src/main/scala") }
+          .filterNot { pr =>
+            pr.path.toString.contains(
+              "src/main/scala/xs/utils/debug/HardwareAssertion.scala"
+            ) ||
+            pr.path.toString.contains(
+              "src/main/scala/xs/utils/cache"
+            )
+          }
+      }
+    }
+
     object `rocket-chip` extends CommonSbtModule {
       override def mvnDeps = super.mvnDeps() ++ Seq(
         v.json4sJackson,
@@ -101,38 +124,28 @@ object `package` extends SbtModule with ScalafmtModule {
         super.moduleDeps ++ Seq(`rocket-chip-blocks`)
     }
 
-    object rvt extends CommonSbtModule {
+    object YunSuan extends CommonSbtModule {
+      override def scalacOptions =
+        super.scalacOptions() ++ Seq("-language:reflectiveCalls")
+    }
+
+    object RVTNG extends CommonSbtModule {
       override def moduleDeps =
         super.moduleDeps ++ Seq(
           `rocket-chip`.dependencies.hardfloat.hardfloat,
-          AxiInfra
+          AxiInfra,
+          YunSuan
+        )
+      override def scalacOptions =
+        super.scalacOptions() ++ Seq(
+          "-Ymacro-annotations" // https://www.chisel-lang.org/docs/cookbooks/hierarchy#using-definition-and-instance
         )
     }
 
     object AxiInfra extends CommonSbtModule {
-      object dep extends CommonSbtModule {
-        object `xs-utils` extends CommonSbtModule {
-          override def moduleDeps =
-            super.moduleDeps ++ Seq(`rocket-chip`)
-          override def scalacOptions =
-            super.scalacOptions() ++ Seq("-Ymacro-annotations", "-Ytasty-reader")
-          override def allSourceFiles = Task {
-            super
-              .allSourceFiles()
-              .filter { pr => pr.path.toString.contains("src/main/scala") }
-              .filterNot { pr =>
-                pr.path.toString.contains(
-                  "src/main/scala/xs/utils/debug/HardwareAssertion.scala"
-                ) ||
-                pr.path.toString.contains(
-                  "src/main/scala/xs/utils/cache"
-                )
-              }
-          }
-        }
-      }
+      object dep extends CommonSbtModule {}
       override def moduleDeps =
-        super.moduleDeps ++ Seq(dep.`xs-utils`)
+        super.moduleDeps ++ Seq(`xs-utils`)
     }
 
     object `pcie-interrupt-handler` extends CommonSbtModule {
@@ -155,7 +168,7 @@ object `package` extends SbtModule with ScalafmtModule {
       deps.testchipip,
       deps.`rocket-chip`,
       deps.AxiInfra,
-      deps.rvt,
+      deps.RVTNG,
       deps.`pcie-interrupt-handler`,
       deps.WiredRV
     )
@@ -171,6 +184,7 @@ object `package` extends SbtModule with ScalafmtModule {
   def genConfig = Task.Input { sys.props.getOrElse("config", "") }
   def genReplSeqMem = Task.Input { sys.props.getOrElse("repl-seq-mem", "") }
   def genDisVerif = Task.Input { sys.props.getOrElse("dis-verif", "") }
+  def genModulePrefix = Task.Input { sys.props.getOrElse("module-prefix", "") }
   def genAbsPath = Task.Input { sys.props.getOrElse("abs-path", "") }
   def gen = Task {
     val top = genTop()
@@ -193,6 +207,7 @@ object `package` extends SbtModule with ScalafmtModule {
         "--repl-seq-mem" -> replSeqMem,
         "--dis-verif" -> disVerif,
         "--abs-path" -> absPath,
+        "--module-prefix" -> genModulePrefix(),
       )
     BuildCtx.withFilesystemCheckerDisabled {
       Jvm.callProcess(

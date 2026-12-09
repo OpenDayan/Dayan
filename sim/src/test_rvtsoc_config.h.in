@@ -1,0 +1,11 @@
+#pragma once
+
+#define SIM_CONFIG_NAME "@CONFIG_NAME@"
+#define SIM_CORE_COUNT 1
+#define SIM_URAM_BANK_COUNT 16
+#define SIM_URAM_SIZE (768ULL * 1024)
+#define SIM_AXI_MASTER_PORT_COUNT 1
+#define SIM_MAT_M 4
+#define SIM_MAT_N 8
+#define SIM_MAT_K_BYTES 32
+#define SIM_VEC_GROUP_COUNT 1

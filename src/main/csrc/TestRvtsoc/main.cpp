@@ -1,7 +1,6 @@
 #include <laserpants/dotenv/dotenv.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <verilated.h>
-#include <verilated_fst_c.h>
 
 #include <chrono>
 #include <csignal>
@@ -11,27 +10,34 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 
 #include "VTestRvtsoc.h"
 #include "cliUtils.h"
 #include "configuration.h"
-#include "devices/DPIAXI4.h"
 #include "devices/axi4master.h"
 #include "devices/ddr4.h"
 #include "spdlog/spdlog.h"
 #include "utils/bar.h"
 #include "utils/config.h"
+#if VM_TRACE_FST
 #include "utils/fst_snapshot.h"
-#include "utils/fuse_driver.h"
+#endif
 #include "utils/logger.h"
+#include "dayan/dayan_autotest.h"
+#include "utils/socket_guard.h"
+static std::unique_ptr<sim::SocketGuard> socket_guard;
+extern "C" int npu_ipc_listen(const char *path, unsigned backlog) {
+  return socket_guard ? socket_guard->listen_reserved(path, backlog) : -EINVAL;
+}
 
 const size_t reset_cycles = 5;
 const std::filesystem::path log_path = "logs";
 const std::filesystem::path fst_log_file = log_path / "TestRvtsoc.fst";
 
 const std::string default_ddr_config =
-    "../deps/rvt/csrc/DRAMsim3/configs/DDR4_8Gb_x8_2400.ini";
-const std::string default_mount_point = "/tmp/virtual_npu";
+    "../deps/RVTNG/csrc/DRAMsim3/configs/DDR4_8Gb_x8_2400.ini";
 
 std::shared_ptr<spdlog::logger> logger = nullptr;
 std::unique_ptr<VerilatedContext> contextp = nullptr;
@@ -39,9 +45,9 @@ std::unique_ptr<VTestRvtsoc> top = nullptr;
 #if VM_TRACE_FST
 std::shared_ptr<FstHistoryWriter> fst_writer = nullptr;
 #endif
-std::unique_ptr<std::thread> fuse_thread;
 // static uint64_t dump_offset;
 std::atomic_bool is_shutting_down = false;
+std::atomic_bool termination_requested = false;
 const size_t max_cycle = 100'000'000;
 
 const uint64_t bootrom_base = 0x10000;
@@ -55,7 +61,6 @@ const size_t n_cores = 1;
 const uint64_t dump_period = 5;
 
 void shutdown() {
-  signal(SIGSEGV, nullptr);
   logger->info("Try to Shutting down simulation...");
   is_shutting_down = true;
 #if VM_TRACE
@@ -67,16 +72,16 @@ void shutdown() {
     fst_writer = nullptr;
   }
 #endif
-  if (!FuseDriver::session_exited()) {
-    logger->info("Try to stop fuse thread...");
-    FuseDriver::session_stop();
-  }
-  // exit(EXIT_SUCCESS);
 }
 
 std::atomic<uint32_t> stopFlag = 0;
 // ctrl-C handler
 void sigint_handler(int signum) {
+  if (signum == SIGTERM) {
+    termination_requested = true;
+    stopFlag = 2;
+    return;
+  }
   stopFlag += 2;
   if (signum == SIGINT && stopFlag <= 4) {
     logger->info("Caught interrupt signal {} (SIGINT), stopping simulation...",
@@ -93,10 +98,16 @@ void sigint_handler(int signum) {
 void run_next_cycle(uint64_t n, bool print_progress) {
   static double npu_time = 0;
   static double dram_time = 0;
-  unsigned long realN = n;
-  for (unsigned long i = 0; i < realN;) {
+  static uint64_t cycles = 0, time_ps = 0;
+  uint64_t completed = 0;
+  const uint64_t total = n == UINT64_MAX ? 0 : n;
+  if (print_progress)
+    print_progress_with_speed_multithread(0, total, 0);
+  while (completed < n && !contextp->gotFinish() && !stopFlag) {
+    dayan_autotest_service_memory();
     top->clock = 1;
-    npu_time += npu_cycle;
+    const uint64_t half_period = core_half_period_ps.load();
+    npu_time += 2.0 * half_period / 1000.0;
     while (npu_time > dram_time) {
       DDR4Mod.tick();
       dram_time += dram_cycle;
@@ -116,28 +127,25 @@ void run_next_cycle(uint64_t n, bool print_progress) {
 #endif
     contextp->timeInc(1);
 
-    i++;
-    if (print_progress) {
-      print_progress_with_speed_multithread(i, realN, 0);
-
-      if (stopFlag != 0) {
-        if ((--stopFlag) == 1)
-          break;
-      }
-    }
+    time_ps += 2 * half_period;
+    ++cycles;
+    cli_perf_note_cycle(cycles, cycles, time_ps);
+    ++completed;
+    if (print_progress)
+      print_progress_with_speed_multithread(completed, total, 0);
   }
 
+  const bool interrupted = stopFlag.exchange(0) != 0;
   if (print_progress) {
-    print_progress_with_speed_multithread(realN, realN, 0);
-    wait_for_render_completion();
-    if (!stopFlag) {
-      printf(
-          "\033[42;32mVerilator: Simulator Run Next Cycle Success!\033[0m\n");
-    } else {
-      printf("\033[41;32mVerilator: Simulator Run Next Cycle FAILED!\033[0m\n");
-    }
-    stopFlag = 0;
+    const bool success = completed == n || (n == UINT64_MAX && !interrupted);
+    set_progress_result(success);
+    cli_debug_message(success ? "Verilator: Simulation complete"
+                              : "Verilator: Simulation stopped");
   }
+}
+
+void run_continuous(bool print_progress) {
+  run_next_cycle(UINT64_MAX, print_progress);
 }
 
 auto get_now() {
@@ -238,90 +246,120 @@ int main(int argc, char **argv) {
 
   const auto ddr_config_file =
       getEnvOrDefault("SIM_DRAM_CONFIG", default_ddr_config);
-  const auto mount_point = std::filesystem::path(
-      getEnvOrDefault("SIM_MOUNT_POINT", default_mount_point));
 
   logger = spdlog::stderr_color_mt("main");
   logger->set_formatter(std::move(make_sim_formatter()));
   logger->set_level(spdlog::level::info);
 
   std::filesystem::create_directory(log_path);
-  // fuse filesystem
-  __attribute__((unused)) int ret =
-      system((char *)("umount " + mount_point.string()).c_str());
-  // mkdir
-  std::filesystem::create_directory(mount_point);
-
-  const char *fuse_argv[] = {
-      "npu_fs",
-      "-f", // foreground
-      "-s", // single-threaded
-      // "-d",        // enable debug output
-      mount_point.c_str() // mount point
-  };
-  auto fuse_thread = std::make_unique<std::thread>([&]() {
-    FuseDriver::main(sizeof(fuse_argv) / sizeof(fuse_argv[0]),
-                     (char **)fuse_argv);
-  });
+  sim::Options dayan_options;
+  dayan_options.firmware = getEnvOrDefault("SIM_FIRMWARE",
+      NPU_DAYAN_FIRMWARE_DIR "/npu-os.elf");
+  dayan_options.api = getEnvOrDefault("SIM_API_ELF",
+      NPU_DAYAN_FIRMWARE_DIR "/npu-os-api.elf");
+  dayan_options.socket = getEnvOrDefault("DAYAN_SERVER_SOCKET", "/tmp/dayan-server.sock");
+  for (const auto *elf : {&dayan_options.firmware, &dayan_options.api}) {
+    if (!std::filesystem::is_regular_file(*elf)) {
+      logger->error("Dayan firmware ELF not found: {}", *elf);
+      return EXIT_FAILURE;
+    }
+  }
+  try {
+    socket_guard = std::make_unique<sim::SocketGuard>(dayan_options.socket);
+  } catch (const std::exception &error) {
+    logger->error("{}", error.what());
+    return EXIT_FAILURE;
+  }
 
   signal(SIGINT, sigint_handler);
-  signal(SIGABRT, sigint_handler);
-  signal(SIGSEGV, sigint_handler);
+  signal(SIGTERM, sigint_handler);
 
-  // axi4 master dpi
-  AXI4Master.init();
-  // dramsim3
-  logger->info("DRAMSim3 Config File: {}", ddr_config_file);
-  auto ddr_config = dramsim3::Config(ddr_config_file, log_path);
-  // DPIAXI4InitMem(ddr_config);
-  DDR4Mod.init(ddr_config);
+  const auto interface = getEnvOrDefault(
+      "SIM_INTERFACE", isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) ? "tui" : "cli");
+  const bool use_tui = interface == "tui";
+  int result = EXIT_SUCCESS;
+  std::optional<dramsim3::Config> ddr_config;
+  auto initialize = [&] {
+    if (termination_requested)
+      return;
+    AXI4Master.init();
+    logger->info("DRAMSim3 Config File: {}", ddr_config_file);
+    ddr_config.emplace(ddr_config_file, log_path);
+    DDR4Mod.init(*ddr_config, true);
 
-  // init_ram("/dev/zero", DEFAULT_EMU_RAM_SIZE);
-
-  // verilator
-  // Verilated::mkdir(log_path.c_str());
-  contextp = std::unique_ptr<VerilatedContext>(new VerilatedContext);
-
-  contextp->debug(0);
-  contextp->randReset(2);
-  contextp->traceEverOn(true);
-  contextp->commandArgs(argc, argv);
-
-  top = std::unique_ptr<VTestRvtsoc>(new VTestRvtsoc{contextp.get(), "TOP"});
+    contextp = std::make_unique<VerilatedContext>();
+    contextp->debug(0);
+    contextp->randReset(2);
+    contextp->traceEverOn(true);
+    contextp->commandArgs(argc, argv);
+    top = std::make_unique<VTestRvtsoc>(contextp.get(), "TOP");
 
 #if VM_TRACE_FST
-  fst_writer = std::make_unique<FstHistoryWriter>(top.get(), 99, dump_period);
-  fst_writer->set_time_unit("ns");
-  fst_writer->set_time_resolution("100ps");
-  fst_writer->open((fst_log_file.string() + ".tmp").c_str());
+    fst_writer = std::make_unique<FstHistoryWriter>(top.get(), 99, dump_period);
+    fst_writer->set_time_unit("ns");
+    fst_writer->set_time_resolution("100ps");
+    fst_writer->open((fst_log_file.string() + ".tmp").c_str());
 #endif
 
-  top->reset = 1;
-  for (size_t i = 0; i < reset_cycles && !contextp->gotFinish(); i++) {
+    top->reset = 1;
+    run_next_cycle(reset_cycles, false);
+    top->reset = 0;
     run_next_cycle(1, false);
-  }
-  top->reset = 0;
-  run_next_cycle(1, false);
-
-  logger->info("Starting main CLI loop...");
-  // std::thread test_thread(test_thread_entry);
-  // test_thread.detach();
-  cli_main();
-  // run_until_success();
-  for (int tryI = 0; true; tryI++) {
-    shutdown();
-    if (FuseDriver::session_exited()) {
-      fuse_thread->detach();
-      break;
+    enable_waveform = 0;
+    if (termination_requested)
+      return;
+    dayan_server_start(dayan_options);
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(dayan_options.timeout_ms);
+    while (!dayan_server_ready() && !dayan_server_finished() &&
+           !contextp->gotFinish() && !termination_requested &&
+           std::chrono::steady_clock::now() < deadline)
+      run_next_cycle(256, false);
+    if (!dayan_server_ready()) {
+      if (termination_requested)
+        return;
+      throw std::runtime_error("Embedded Dayan startup failed");
     }
-    if (tryI >= 100) {
-      logger->error("FUSE did not exit after 10s, forcing shutdown...");
-      break;
-    }
-    if (tryI % 10 == 0)
-      logger->warn("Waiting for FUSE to exit... ({}s)", tryI / 10);
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
+    logger->info("Embedded Dayan ready: {}", dayan_options.socket);
+  };
+  auto finalize = [&] {
+    dayan_server_request_shutdown();
+    stopFlag = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (contextp && dayan_server_ready() && !dayan_server_finished() &&
+           !contextp->gotFinish() &&
+           std::chrono::steady_clock::now() < deadline)
+      run_next_cycle(128, false);
+    is_shutting_down = true;
+    dayan_autotest_cancel();
+    if (dayan_server_join() != EXIT_SUCCESS && !termination_requested)
+      result = EXIT_FAILURE;
+    if (contextp)
+      shutdown();
+    if (top)
+      top->final();
+  };
 
-  return EXIT_SUCCESS;
+  cli_output_begin(use_tui);
+  try {
+    if (use_tui) {
+      cli_main(initialize, finalize);
+    } else {
+      initialize();
+      if (!termination_requested) {
+        if (interface == "run")
+          run_continuous(false);
+        else
+          cli_shell();
+      }
+    }
+  } catch (const std::exception &error) {
+    logger->error("{}", error.what());
+    result = EXIT_FAILURE;
+  }
+  if (!use_tui)
+    finalize();
+  cli_output_end();
+  socket_guard.reset();
+  return result;
 }

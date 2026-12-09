@@ -12,7 +12,7 @@ Dayan is licensed under the [Mulan Permissive Software License, Version 2](http:
 
 Dayan is a heterogeneous NPU. Each Dayan NPU core pairs a scalar core (for control flow and instruction issue) with a tensor core (for matrix, vector and DMA computation). The SoC exposes a front (slave) AXI port for the host to push work and a master AXI port to reach external memory, while an internal system crossbar routes traffic between the cores, the control block and the outside world.
 
-The scalar core ([WiredRV](https://github.com/OpenDayan/WiredRV)) and the tensor core ([Dayan-Core](https://github.com/OpenDayan/Dayan-Core)) are developed in standalone repositories and pulled in as submodules.
+The scalar core ([WiredRV](https://github.com/OpenDayan/WiredRV)) and the tensor core (RVTNG `opensource/v2`, pinned in `deps/RVTNG`) are developed in standalone repositories and pulled in as submodules.
 
 The micro-architecture overview of the Dayan SoC is shown below.
 
@@ -47,13 +47,15 @@ Some of the key directories are shown below.
 
 ## Update Dependencies
 
-Dayan relies on several git submodules (e.g. `rocket-chip`, `AxiInfra`, `WiredRV`, the tensor core `rvt`, and `difftest`). After cloning, initialize and update them recursively:
+Dayan relies on several git submodules (e.g. `rocket-chip`, `AxiInfra`, `WiredRV`, the tensor core `RVTNG`, and `difftest`). After cloning, initialize and update them recursively:
 
 ```bash
 make deps
 ```
 
-`scripts/update-submodules.py` also recurses into the nested submodules of each dependency.
+`make deps` also initializes the required nested submodules and applies the WiredRV patch.
+
+The default single-core configuration has 768 KiB of URAM and a theoretical FP8 peak of 2.048 TFLOPS at 1 GHz.
 
 ## Generate Verilog
 
@@ -68,7 +70,7 @@ make deps
 * Install `mill`. Refer to [the mill installation guide](https://mill-build.org/).
 * Clone this project and run `make deps` to initialize the submodules.
 * Install [Verilator](https://verilator.org/guide/latest/), the open-source Verilog simulator. If it is not on the default path, set the `VERILATOR_ROOT` environment variable.
-* The simulator also depends on `cmake`, `clang`/`clang++`, and the system libraries `fuse3`, `libzstd` and `zlib`.
+* The simulator also depends on `cmake`, `clang`/`clang++`, FTXUI 7, and the system libraries `libzstd` and `zlib`. Building the embedded firmware also requires GNU Make and the Dayan-enabled LLVM toolchain on `PATH`.
 
 ### Run with the simulator
 
@@ -93,6 +95,12 @@ Example:
 make sim-config
 make sim -j
 ```
+
+### Run with the embedded Dayan server
+
+Run `make sim` to start BL1 and the embedded server. The simulator defaults to this mode and builds the single-hart, 768 KiB firmware as part of `sim-build`. The embedded server uses shared DRAM and a Unix socket, so no system FUSE installation is needed.
+Set `SIM_INTERFACE=run` for unattended regression and point the host demo at the same `DAYAN_SERVER_SOCKET` (default `/tmp/dayan-server.sock`).
+`SIM_FIRMWARE` and `SIM_API_ELF` override the firmware paths. In the TUI, `pcu 10k` collects a 10,000-cycle PMU window.
 
 ## Develop
 

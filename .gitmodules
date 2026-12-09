@@ -9,13 +9,26 @@
 	url = https://github.com/chipsalliance/rocket-chip-blocks.git
 [submodule "deps/AxiInfra"]
 	path = deps/AxiInfra
-	url = ../AxiInfra.git
+	url = https://github.com/OpenDayan/AxiInfra.git
 [submodule "deps/WiredRV"]
 	path = deps/WiredRV
 	url = ../WiredRV.git
 [submodule "deps/difftest"]
 	path = deps/difftest
 	url = https://github.com/OpenXiangShan-Nanhu/difftest
-[submodule "deps/rvt"]
-	path = deps/rvt
-	url = ../Dayan-Core.git
+[submodule "deps/RVTNG"]
+	path = deps/RVTNG
+	url = https://github.com/OpenDayan/Dayan-Core.git
+	branch = opensource/v2
+[submodule "deps/YunSuan"]
+	path = deps/YunSuan
+	url = https://github.com/OpenXiangShan/YunSuan.git
+[submodule "deps/xs-utils"]
+	path = deps/xs-utils
+	url = https://github.com/OpenDayan/xs-utils.git
+[submodule "deps/dayan-base"]
+	path = deps/dayan-base
+	url = https://github.com/OpenDayan/dayan-base.git
+[submodule "deps/pcie-interrupt-handler"]
+	path = deps/pcie-interrupt-handler
+	url = https://git.rvnpu.cn/rvnpu/hardware/pcie-interrupt-handler.git

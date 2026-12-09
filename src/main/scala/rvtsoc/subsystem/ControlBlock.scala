@@ -76,6 +76,8 @@ case class XDMAIOBundle(numInterrupts: Int) extends Bundle {
     val usr_irq_ack = Input(UInt(numInterrupts.W))
 }
 
+import dayan.rvtsoc.devices.atomicCache.{AtomicCacheControlIO, AtomicCacheControlRegs}
+
 class ControlBlock(implicit p: Parameters) extends LazyModule with HasDTS {
   val controlAxip = p(XbarParamsKey).controlAxip
   val frontAxip = p(XbarParamsKey).frontAxip
@@ -174,6 +176,21 @@ class ControlBlock(implicit p: Parameters) extends LazyModule with HasDTS {
     bootrom
   }
 
+  val atomicCacheControl = LazyModule(new AtomicCacheControlRegs(
+    p(XbarParamsKey).atomicCacheControl, controlAxip.dataBits / 8
+  ))
+  atomicCacheControl.node := xbar.node
+
+  val interruptModule = LazyModule(new InterruptModule.InterruptModule(
+    base = intrHandlerBase, numInterrupts = nInterrupts, groupSize = intrGroupSize
+  ))
+  interruptModule.node := xbar.node
+
+  val resourceControl = LazyModule(new ResourceGlobalControlRegs(
+    baseAddress = 0x6000, size = 0x1000, beatBytes = controlAxip.dataBits / 8
+  ))
+  resourceControl.node := xbar.node
+
   val bootAddrReg = p(BootAddrRegKey).map { params =>
     val reg =
       LazyModule(new BootAddrReg(params, controlAxip.dataBits / 8, nCores))
@@ -243,6 +260,8 @@ class ControlBlock(implicit p: Parameters) extends LazyModule with HasDTS {
   lazy val module = new ControlBlockImpl
   class ControlBlockImpl extends LazyModuleImp(this) {
     val io = IO(new Bundle {
+      val resourceClear = Output(UInt(32.W))
+      val atomicCache = Flipped(new AtomicCacheControlIO(controlAxip.addrBits))
       val s_axi = Flipped(new AxiBundle(controlAxip))
       val scalar_ints_out = Output(
         Vec(
@@ -267,6 +286,8 @@ class ControlBlock(implicit p: Parameters) extends LazyModule with HasDTS {
     })
 
     utils.connectAxi(axiNode.out.head._1, io.s_axi)
+    io.resourceClear := resourceControl.module.io.clear
+    io.atomicCache <> atomicCacheControl.module.io.control
 
     clint.map { lmod =>
       val rtcPeriod = p(RtcPeriodKey)
@@ -287,7 +308,8 @@ class ControlBlock(implicit p: Parameters) extends LazyModule with HasDTS {
       node.out.head._1 := io.tensor_ints_in
     }
 
-    io.usr_int <> DontCare
+    io.usr_int.usr_irq_req := interruptModule.module.io.usr_irq_req
+    interruptModule.module.io.usr_irq_ack := io.usr_int.usr_irq_ack
 
     debugAxiNode.map { node =>
       utils.connectAxi(io.m_axi.get, node.in.head._1)

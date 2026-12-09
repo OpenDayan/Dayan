@@ -332,3 +332,41 @@ class AXI4SlaveDPI(params: AXI4BundleParameters) extends Module {
   ExtraFiles.add("src/main/csrc/devices/ddr4.cpp")
   ExtraFiles.addIncludePath("src/main/csrc")
 }
+
+import dayan.rvtng.bus.DPIAXI4
+import dayan.rvtng.bus.{AXI4BundleParameters => RVTNGAXI4BundleParameters}
+import dayan.rvtng.utils.PartialAssign
+
+class AXI4SlaveDPILegacy(params: AXI4BundleParameters) extends Module {
+  val axi = IO(Flipped(new AXI4Bundle(params)))
+
+  private val axi4Parms = RVTNGAXI4BundleParameters(
+    addressBits = params.addrBits,
+    dataBits = params.dataBits,
+    idBits = params.idBits
+  )
+  private val m = Module(new DPIAXI4(axi4Parms, 0))
+
+  m.axi.ar.valid := axi.ar.valid
+  axi.ar.ready := m.axi.ar.ready
+  PartialAssign(m.axi.ar.bits, axi.ar.bits)
+
+  m.axi.aw.valid := axi.aw.valid
+  axi.aw.ready := m.axi.aw.ready
+  PartialAssign(m.axi.aw.bits, axi.aw.bits)
+
+  m.axi.w.valid := axi.w.valid
+  axi.w.ready := m.axi.w.ready
+  PartialAssign(m.axi.w.bits, axi.w.bits)
+
+  axi.r.valid := m.axi.r.valid
+  m.axi.r.ready := axi.r.ready
+  PartialAssign(axi.r.bits, m.axi.r.bits)
+
+  axi.b.valid := m.axi.b.valid
+  m.axi.b.ready := axi.b.ready
+  PartialAssign(axi.b.bits, m.axi.b.bits)
+
+  ExtraFiles.add("src/main/csrc/devices/DPIAXI4.cpp")
+  ExtraFiles.addIncludePath("src/main/csrc")
+}

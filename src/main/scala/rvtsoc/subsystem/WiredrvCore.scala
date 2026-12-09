@@ -36,7 +36,6 @@ class WiredrvCore(implicit p: config.Parameters) extends BaseScalarCore {
   val wiredCore = Module(new WiredCore)
 
   wiredCore.io.inst.ready := true.B
-  io.scalarCommit := wiredCore.io.inst.fire.asUInt
 
   wiredCore.io.hartId := io.hartId
   wiredCore.io.mtip := io.mtip
@@ -48,16 +47,12 @@ class WiredrvCore(implicit p: config.Parameters) extends BaseScalarCore {
   wiredCore.io.clusterInterrupt := false.B
 
   io.tensorInst.valid := wiredCore.io.tensorInst.valid
-  io.tensorInst.bits.instWord := wiredCore.io.tensorInst.bits.instWord
-  io.tensorInst.bits.rs1Data := wiredCore.io.tensorInst.bits.rs1Data
-  io.tensorInst.bits.rs2Data := wiredCore.io.tensorInst.bits.rs2Data
-  io.tensorInst.bits.rdData := wiredCore.io.tensorInst.bits.rdData
+  io.tensorInst.bits := wiredCore.io.tensorInst.bits
   wiredCore.io.tensorInst.ready := io.tensorInst.ready
 
   wiredCore.io.tensorResp.valid := io.tensorResp.valid
   io.tensorResp.ready := wiredCore.io.tensorResp.ready
-  wiredCore.io.tensorResp.bits.data := io.tensorResp.bits.data
-  wiredCore.io.tensorResp.bits.rd := io.tensorResp.bits.rd
+  wiredCore.io.tensorResp.bits := io.tensorResp.bits
 
   wiredCore.io.ramctl := DontCare
   wiredCore.io.dft <> DontCare

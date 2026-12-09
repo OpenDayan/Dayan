@@ -27,6 +27,8 @@ import xs.infra.axi.{
   AxiParams => XsAxiParams
 }
 import xs.infra.axi.PortParams
+import dayan.rvtng.utils.PartialAssign
+import dayan.rvtng
 
 object utils {
   def connectAXI4BundleAxiBundle(
@@ -79,7 +81,6 @@ object utils {
     axiBundle.r.bits.last := axi4Bundle.r.bits.last
     axiBundle.r.bits.resp := axi4Bundle.r.bits.resp
     axiBundle.r.bits.user := DontCare
-    axiBundle.r.bits.poison := 0.U
     axiBundle.r.valid := axi4Bundle.r.valid
     axi4Bundle.r.ready := axiBundle.r.ready
   }
@@ -133,7 +134,6 @@ object utils {
     axiBundle.w.bits.strb := axi4Bundle.w.bits.strb
     axiBundle.w.bits.last := axi4Bundle.w.bits.last
     axiBundle.w.bits.user := DontCare
-    axiBundle.w.bits.poison := 0.U
     axiBundle.w.valid := axi4Bundle.w.valid
     axi4Bundle.w.ready := axiBundle.w.ready
 
@@ -164,6 +164,50 @@ object utils {
     extAxiBundle.awatop := 0.U
   }
 
+  def connectAxi(
+      xsAxi: XsAxiBundle,
+      rvtngAXI: rvtng.bus.AXI4Bundle
+  ) = {
+    xsAxi.ar.bits := DontCare
+    xsAxi.ar.bits.addr := rvtngAXI.ar.bits.addr
+    xsAxi.ar.bits.id := rvtngAXI.ar.bits.id
+    xsAxi.ar.bits.size := rvtngAXI.ar.bits.size
+    xsAxi.ar.bits.len := rvtngAXI.ar.bits.len
+    xsAxi.ar.bits.burst := rvtngAXI.ar.bits.burst
+    xsAxi.ar.valid := rvtngAXI.ar.valid
+    rvtngAXI.ar.ready := xsAxi.ar.ready
+
+    xsAxi.aw.bits := DontCare
+    xsAxi.aw.bits.addr := rvtngAXI.aw.bits.addr
+    xsAxi.aw.bits.id := rvtngAXI.aw.bits.id
+    xsAxi.aw.bits.size := rvtngAXI.aw.bits.size
+    xsAxi.aw.bits.len := rvtngAXI.aw.bits.len
+    xsAxi.aw.bits.burst := rvtngAXI.aw.bits.burst
+    xsAxi.aw.valid := rvtngAXI.aw.valid
+    rvtngAXI.aw.ready := xsAxi.aw.ready
+
+    rvtngAXI.r.bits := DontCare
+    rvtngAXI.r.bits.id := xsAxi.r.bits.id
+    rvtngAXI.r.bits.resp := xsAxi.r.bits.resp
+    rvtngAXI.r.bits.data := xsAxi.r.bits.data
+    rvtngAXI.r.bits.last := xsAxi.r.bits.last
+    rvtngAXI.r.valid := xsAxi.r.valid
+    xsAxi.r.ready := rvtngAXI.r.ready
+
+    xsAxi.w.bits := DontCare
+    xsAxi.w.bits.strb := rvtngAXI.w.bits.strb
+    xsAxi.w.bits.data := rvtngAXI.w.bits.data
+    xsAxi.w.bits.last := rvtngAXI.w.bits.last
+    xsAxi.w.valid := rvtngAXI.w.valid
+    rvtngAXI.w.ready := xsAxi.w.ready
+
+    rvtngAXI.b.bits := DontCare
+    rvtngAXI.b.bits.id := xsAxi.b.bits.id
+    rvtngAXI.b.bits.resp := xsAxi.b.bits.resp
+    rvtngAXI.b.valid := xsAxi.b.valid
+    xsAxi.b.ready := rvtngAXI.b.ready
+  }
+
   def genXbarSlvp(names: Seq[String], axip: XsAxiParams): Seq[PortParams] =
     names.map { name =>
       PortParams(
@@ -172,4 +216,64 @@ object utils {
         name = name
       )
     }
+
+  def connectTl(
+      rvtngTL: rvtng.bus.TLBundle,
+      rocketTL: freechips.rocketchip.tilelink.TLBundle, 
+  ) = {
+    rvtngTL.a.valid := rocketTL.a.valid
+    // rvtngTL.a.bits := rocketTL.a.bits.asTypeOf(rvtngTL.a.bits)
+    PartialAssign(rvtngTL.a.bits, rocketTL.a.bits)
+    rocketTL.a.ready := rvtngTL.a.ready
+
+    rocketTL.b.valid := rvtngTL.b.valid
+    // rocketTL.b.bits := rvtngTL.b.bits.asTypeOf(rocketTL.b.bits)
+    PartialAssign(rocketTL.b.bits, rvtngTL.b.bits)
+    rvtngTL.b.ready := rocketTL.b.ready
+
+    rvtngTL.c.valid := rocketTL.c.valid
+    // rvtngTL.c.bits := rocketTL.c.bits.asTypeOf(rvtngTL.c.bits)
+    PartialAssign(rvtngTL.c.bits, rocketTL.c.bits)
+    rocketTL.c.ready := rvtngTL.c.ready
+
+    rocketTL.d.valid := rvtngTL.d.valid
+    // rocketTL.d.bits := rvtngTL.d.bits.asTypeOf(rocketTL.d.bits)
+    PartialAssign(rocketTL.d.bits, rvtngTL.d.bits)
+    rvtngTL.d.ready := rocketTL.d.ready
+
+    rocketTL.e.valid := rvtngTL.e.valid
+    // rocketTL.e.bits := rvtngTL.e.bits.asTypeOf(rocketTL.e.bits)
+    PartialAssign(rocketTL.e.bits, rvtngTL.e.bits)
+    rvtngTL.e.ready := rocketTL.e.ready
+  }
+
+  def connectTl(
+      rocketTL: freechips.rocketchip.tilelink.TLBundle,
+      rvtngTL: rvtng.bus.TLBundle, 
+  ) = {
+    rocketTL.a.valid := rvtngTL.a.valid
+    // rvtngTL.a.bits := rocketTL.a.bits.asTypeOf(rvtngTL.a.bits)
+    PartialAssign(rocketTL.a.bits, rvtngTL.a.bits)
+    rvtngTL.a.ready := rocketTL.a.ready
+
+    rvtngTL.b.valid := rocketTL.b.valid
+    // rocketTL.b.bits := rvtngTL.b.bits.asTypeOf(rocketTL.b.bits)
+    PartialAssign(rvtngTL.b.bits, rocketTL.b.bits)
+    rocketTL.b.ready := rvtngTL.b.ready
+
+    rocketTL.c.valid := rvtngTL.c.valid
+    // rvtngTL.c.bits := rocketTL.c.bits.asTypeOf(rvtngTL.c.bits)
+    PartialAssign(rocketTL.c.bits, rvtngTL.c.bits)
+    rvtngTL.c.ready := rocketTL.c.ready
+
+    rvtngTL.d.valid := rocketTL.d.valid
+    // rocketTL.d.bits := rvtngTL.d.bits.asTypeOf(rocketTL.d.bits)
+    PartialAssign(rvtngTL.d.bits, rocketTL.d.bits)
+    rocketTL.d.ready := rvtngTL.d.ready
+
+    rvtngTL.e.valid := rocketTL.e.valid
+    // rocketTL.e.bits := rvtngTL.e.bits.asTypeOf(rocketTL.e.bits)
+    PartialAssign(rvtngTL.e.bits, rocketTL.e.bits)
+    rocketTL.e.ready := rvtngTL.e.ready
+  }
 }

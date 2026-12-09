@@ -27,15 +27,43 @@ import freechips.rocketchip.util._
 
 import xs.infra.axi._
 
+class AxiXbar(
+    mstParams: Seq[PortParams],
+    slvMatchers: Seq[UInt => Bool],
+    memParams: Seq[PortParams]
+) extends BaseAxiXbar(mstParams.map(_.axip), memParams) {
+  override val slvMatchersSeq = slvMatchers
+  require(slvMatchersSeq.size == memParams.size)
+  val dataBits = mstParams.head.axip.dataBits
+  mstParams.zipWithIndex.foreach { case (p, i) =>
+    require(
+      p.axip.dataBits == dataBits,
+      s"require mstParams ${p.name}.dataBits == ${dataBits}"
+    )
+  }
+  memParams.zipWithIndex.foreach { case (p, i) =>
+    require(
+      p.axip.dataBits == dataBits,
+      s"require memParams ${p.name}.dataBits == ${dataBits}"
+    )
+  }
+
+  initialize()
+
+}
+
 class FlexAxiXbar(
     mstParams: Seq[PortParams],
     slvMatchers: Seq[UInt => Bool],
     memParams: Seq[PortParams]
 ) extends Module {
   val xbar = Module(
-    new BaseAxiXbar(
-      mstParams.map(_.axip),
-      slvMatchers.map(matches => (ax: AXFlit) => matches(ax.addr))
+    new AxiXbar(
+      mstParams,
+      slvMatchers,
+      memParams.map { p =>
+        p.copy(p.axip.copy(dataBits = mstParams.head.axip.dataBits))
+      }
     )
   )
 
@@ -58,7 +86,7 @@ class FlexAxiXbar(
         val axiWtoN = Module(
           new AxiWideToNarrow(
             xds.params,
-            ds.params.copy(hasAtop = xds.params.hasAtop),
+            ds.params,
             2
           )
         )
@@ -69,7 +97,7 @@ class FlexAxiXbar(
         val axiNtoW = Module(
           new AxiNarrowToWide(
             xds.params,
-            ds.params.copy(hasAtop = xds.params.hasAtop),
+            ds.params,
             2
           )
         )

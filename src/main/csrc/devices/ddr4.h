@@ -6,8 +6,6 @@
 #include <spdlog/spdlog.h>
 #include <svdpi.h>
 #include <sys/mman.h>
-#include <unistd.h>
-#include <system_error>
 
 #include <algorithm>
 #include <bitset>
@@ -26,6 +24,11 @@
 #include "sim.h"
 #include "utils/axi_utils.h"
 #include "utils/logger.h"
+
+namespace DDR4 {
+void fuse_write(uint64_t addr, std::span<const uint8_t> data);
+std::span<const uint8_t> fuse_read(uint64_t addr, size_t size);
+} // namespace DDR4
 
 template <size_t dataBits> class DDR4DPI {
 
@@ -147,45 +150,15 @@ private:
 
   class Mem {
     uint8_t *data_ptr;
-    int fd = -1;
 
   public:
     std::span<uint8_t> data_span;
-    explicit Mem(bool shared) {
-      constexpr size_t base = 0x80000000ULL;
-      constexpr size_t reserved = 4096;
-      if (shared) {
-        fd = memfd_create("dayan-dram", MFD_CLOEXEC);
-        if (fd < 0)
-          throw std::system_error(errno, std::generic_category(), "create simulated DRAM");
-        if (ftruncate(fd, mem_cap - base + reserved) != 0) {
-          const int error = errno;
-          close(fd);
-          throw std::system_error(error, std::generic_category(), "size simulated DRAM");
-        }
-      }
-      void *mapping = mmap(nullptr, mem_cap, PROT_READ | PROT_WRITE,
-                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-      if (mapping == MAP_FAILED) {
-        const int error = errno;
-        if (fd >= 0) close(fd);
-        throw std::system_error(error, std::generic_category(), "map simulated memory");
-      }
-      data_ptr = static_cast<uint8_t *>(mapping);
-      if (shared && mmap(data_ptr + base, mem_cap - base, PROT_READ | PROT_WRITE,
-                         MAP_SHARED | MAP_FIXED, fd, reserved) == MAP_FAILED) {
-        const int error = errno;
-        munmap(data_ptr, mem_cap);
-        close(fd);
-        throw std::system_error(error, std::generic_category(), "map shared simulated DRAM");
-      }
+    Mem() {
+      data_ptr = (uint8_t *)mmap(NULL, mem_cap, PROT_READ | PROT_WRITE,
+                                 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
       data_span = std::span<uint8_t>(data_ptr, mem_cap);
     }
-    ~Mem() {
-      munmap(data_ptr, mem_cap);
-      if (fd >= 0) close(fd);
-    }
-    int shared_fd() const { return fd; }
+    ~Mem() { munmap(data_ptr, mem_cap); }
     std::span<uint8_t> getData(size_t addr, size_t size) {
       return data_span.subspan(addr, size);
     }
@@ -286,20 +259,18 @@ private:
 public:
   DDR4DPI() { logger = spdlog::stderr_color_mt("DDR4"); }
 
-  void init(dramsim3::Config &config, bool shared = false) {
+  void init(dramsim3::Config &config) {
     if (!config.IsDDR4()) {
       throw std::invalid_argument("Config is not for DDR4");
     }
     sys = std::make_unique<dramsim3::JedecDRAMSystem>(
         config, ".", make_read_callback(), make_write_callback());
-    mem = std::make_unique<Mem>(shared);
+    mem = std::make_unique<Mem>();
 
     logger->set_level(spdlog::level::info);
     logger->set_formatter(std::move(make_sim_formatter()));
     logger->info("DDR4 initialized");
   }
-
-  int shared_fd() const { return mem->shared_fd(); }
 
   void tick() { sys->ClockTick(); }
 

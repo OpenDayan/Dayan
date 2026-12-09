@@ -1,5 +1,3 @@
-#if NPU_USE_DAYAN_BASE
-
 #include "dayan_autotest.h"
 #include "backend/inprocess/npu_hal_inprocess.h"
 #include "devices/axi4master.h"
@@ -138,9 +136,9 @@ void dayan_autotest_service_memory() {
       if (is_shutting_down) {
         status = -ESHUTDOWN;
       } else if (request->write) {
-        DDR4::fuse_write(request->address, request->data);
+        DDR4Mod.write(request->address, request->data);
       } else {
-        auto bytes = DDR4::fuse_read(request->address, request->data.size());
+        auto bytes = DDR4Mod.read(request->address, request->data.size());
         std::copy(bytes.begin(), bytes.end(), request->data.begin());
       }
     } catch (...) {
@@ -227,5 +225,3 @@ int dayan_server_join() {
   if (server_thread.joinable()) server_thread.join();
   return server_status;
 }
-
-#endif

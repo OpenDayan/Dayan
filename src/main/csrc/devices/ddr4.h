@@ -27,11 +27,6 @@
 #include "utils/axi_utils.h"
 #include "utils/logger.h"
 
-namespace DDR4 {
-void fuse_write(uint64_t addr, std::span<const uint8_t> data);
-std::span<const uint8_t> fuse_read(uint64_t addr, size_t size);
-} // namespace DDR4
-
 template <size_t dataBits> class DDR4DPI {
 
 private:

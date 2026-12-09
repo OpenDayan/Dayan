@@ -9,7 +9,7 @@
 	url = https://github.com/chipsalliance/rocket-chip-blocks.git
 [submodule "deps/AxiInfra"]
 	path = deps/AxiInfra
-	url = https://git.rvnpu.cn/rvnpu/hardware/AxiInfra.git
+	url = https://github.com/OpenDayan/AxiInfra.git
 [submodule "deps/WiredRV"]
 	path = deps/WiredRV
 	url = ../WiredRV.git

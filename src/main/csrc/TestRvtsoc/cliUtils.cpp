@@ -130,7 +130,7 @@ constexpr char kHelpText[] =
     "  c                       - 持续仿真，直到收到终止标志\n"
     "  d                       - 导出当前硬件波形\n"
     "  t                       - 切换硬件波形记录开关（默认关闭）\n"
-    "  fn [频率]               - 设置 core 频率（MHz），uncore 固定为 800 MHz\n"
+    "  fn [频率]               - 设置 core 频率（MHz），core 与 uncore 共用时钟\n"
     "  fd [数据速率]           - 设置 DRAM 数据速率（MT/s）\n"
     "  p [周期数] [毫秒数]     - 设置 Profile 刷新间隔\n"
     "  profile [周期数] [毫秒数] - 设置 Profile 刷新间隔\n"
@@ -144,7 +144,7 @@ constexpr char kHelpText[] =
 
 constexpr size_t kMaxDebugLines = 400;
 constexpr size_t kMouseScrollLines = 3;
-constexpr char kDebugLogPath[] = "logs/TestCluster.log";
+constexpr char kDebugLogPath[] = "logs/TestRvtsoc.log";
 
 std::mutex debug_mutex;
 std::deque<std::string> debug_lines;
@@ -324,8 +324,10 @@ double requests_to_gb_per_second(uint64_t requests, uint64_t bytes_per_request,
   return static_cast<double>(requests) * bytes_per_request / seconds / 1.0e9;
 }
 
+constexpr uint64_t kFlopsPerMatmul =
+    2ULL * SIM_MAT_M * SIM_MAT_N * SIM_MAT_K_BYTES;
+
 double matmul_to_flops(uint64_t matmul_exec, uint64_t time_ps) {
-  constexpr double kFlopsPerMatmul = SIM_MAT_M * SIM_MAT_N * SIM_MAT_K_BYTES;
   const double seconds = hardware_seconds(time_ps);
   if (seconds <= 0.0) {
     return 0.0;
@@ -753,28 +755,23 @@ Element render_progress_panel() {
     bar = bar | color(Color::GreenLight);
   }
 
-  Elements info = {
-      text("Status: ") | bold,
-      text(status) | color(status_color) | bold,
-      text("  Progress: ") | bold,
-      text(std::to_string(static_cast<int>(snapshot.progress * 100.0)) + "%"),
-      text("  Cycles: ") | bold,
-      text(std::to_string(snapshot.current) + "/" +
-           std::to_string(snapshot.total)),
-      text("  Speed: ") | bold,
-      text(format_speed_string(snapshot.speed)),
-      text("  Avg: ") | bold,
-      text(format_speed_string(snapshot.avg_speed)),
-      text("  Time: ") | bold,
-      text(format_time_mmss(snapshot.elapsed_seconds) + "<" +
-           format_time_mmss(snapshot.remaining_seconds)),
-  };
+  const bool bounded = snapshot.total > 0;
+  const std::string cycles = format_count(snapshot.current) +
+      (bounded ? "/" + format_count(snapshot.total) : "");
+  const std::string elapsed = format_time_mmss(snapshot.elapsed_seconds) +
+      (bounded ? "<" + format_time_mmss(snapshot.remaining_seconds) : "");
 
   return window(text(" Simulation Progress ") | bold | color(Color::GreenLight),
                 vbox({
-                    hbox(std::move(info)),
-                    separator(),
-                    bar,
+                    hbox({text(status) | bold | color(status_color), filler(),
+                          text("Cycles " + cycles)}),
+                    hbox({text(format_speed_string(snapshot.speed)), filler(),
+                          text("Avg " + format_speed_string(snapshot.avg_speed))}),
+                    hbox({text(elapsed), filler(),
+                          bounded ? text(std::to_string(static_cast<int>(
+                                        snapshot.progress * 100.0)) + "%")
+                                  : text("")}),
+                    bounded ? bar : text(""),
                 })) |
          size(ftxui::HEIGHT, ftxui::EQUAL, 6);
 }
@@ -989,7 +986,7 @@ Element render_perf_core_panel(size_t core_id, const PerfSnapshot& snapshot,
 	                 metric_line("Mat util", format_percent(matmul_utilization),
 	                             "exec " + format_count(delta.matmul_exec)),
 	                 metric_line("Mat perf", format_flops(matmul_flops),
-	                             "4096F/op"),
+	                             std::to_string(kFlopsPerMatmul) + "F/op"),
 	                 separator(),
 	                 metric_line("Scalar insn", format_count(total.committed_instr)),
 	                 metric_line("DMA total", format_count(perf_dma_total(total)),
@@ -1315,7 +1312,7 @@ void process_command(const char* command) {
           core_half_period_ps = half_period;
           char buffer[128];
           snprintf(buffer, sizeof(buffer),
-                   "core 频率 %.3f MHz (周期 %lld ps)，uncore 固定 800 MHz",
+                   "core 频率 %.3f MHz (周期 %lld ps)，core 与 uncore 共用时钟",
                    core_frequency_mhz(), 2 * half_period);
           append_debug_line(buffer);
         } else if (command[1] == 'd') {
@@ -1829,7 +1826,7 @@ void cli_output_end() {
 }
 
 int cli_shell() {
-  append_debug_line("TestCluster CLI: h/help 显示帮助；c 连续运行；quit 或 EOF 退出");
+  append_debug_line("Dayan CLI: h/help 显示帮助；c 连续运行；quit 或 EOF 退出");
   const bool terminal = isatty(STDIN_FILENO);
   extern std::atomic_bool termination_requested;
   extern std::atomic<uint32_t> stopFlag;

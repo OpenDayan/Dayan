@@ -70,7 +70,7 @@ The default single-core configuration has 768 KiB of URAM and a theoretical FP8 
 * Install `mill`. Refer to [the mill installation guide](https://mill-build.org/).
 * Clone this project and run `make deps` to initialize the submodules.
 * Install [Verilator](https://verilator.org/guide/latest/), the open-source Verilog simulator. If it is not on the default path, set the `VERILATOR_ROOT` environment variable.
-* The simulator also depends on `cmake`, `clang`/`clang++`, FTXUI 7, and the system libraries `fuse3`, `libzstd` and `zlib`.
+* The simulator also depends on `cmake`, `clang`/`clang++`, FTXUI 7, and the system libraries `libzstd` and `zlib`. Building the embedded firmware also requires GNU Make and the Dayan-enabled LLVM toolchain on `PATH`.
 
 ### Run with the simulator
 
@@ -98,8 +98,7 @@ make sim -j
 
 ### Run with the embedded Dayan server
 
-Build the 768 KiB firmware with `make -C deps/dayan-base/device URAM_SIZE=0x000c0000 all`.
-Run `SIM_BACKEND=dayan SIM_INTERFACE=tui make sim` to start BL1 and the embedded server.
+Run `make sim` to start BL1 and the embedded server. The simulator defaults to this mode and builds the single-hart, 768 KiB firmware as part of `sim-build`. The embedded server uses shared DRAM and a Unix socket, so no system FUSE installation is needed.
 Set `SIM_INTERFACE=run` for unattended regression and point the host demo at the same `DAYAN_SERVER_SOCKET` (default `/tmp/dayan-server.sock`).
 `SIM_FIRMWARE` and `SIM_API_ELF` override the firmware paths. In the TUI, `pcu 10k` collects a 10,000-cycle PMU window.
 

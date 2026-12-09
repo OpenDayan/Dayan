@@ -69,7 +69,7 @@ make deps
 * 项目使用 `mill` 进行编译，因此需要安装 `mill`，详见 [mill 安装指南](https://mill-build.org/)。
 * 克隆本项目，运行 `make deps` 以初始化本仓库引用的子模块。
 * 安装开源 verilog 仿真器 [Verilator](https://verilator.org/guide/latest/)。若不在默认路径下，请设置 `VERILATOR_ROOT` 环境变量。
-* 仿真器还依赖 `cmake`、`clang`/`clang++`，FTXUI 7，以及系统库 `fuse3`、`libzstd` 与 `zlib`。
+* 仿真器还依赖 `cmake`、`clang`/`clang++`，FTXUI 7，以及系统库 `libzstd` 与 `zlib`。构建内嵌固件还需要 GNU Make 和支持 Dayan 指令扩展的 LLVM 工具链，并将工具链加入 `PATH`。
 
 ### 运行仿真
 
@@ -97,8 +97,7 @@ make sim -j
 
 ### 使用内联 Dayan 服务
 
-用 `make -C deps/dayan-base/device URAM_SIZE=0x000c0000 all` 构建 768 KiB 配置的固件。
-运行 `SIM_BACKEND=dayan SIM_INTERFACE=tui make sim` 启动 BL1 和内联服务。
+运行 `make sim` 即可启动 BL1 和内嵌服务。该模式是默认设置，`sim-build` 会自动构建单核、768 KiB URAM 固件，不依赖系统 FUSE。
 自动回归可以设置 `SIM_INTERFACE=run`，并让主机 demo 使用同一个 `DAYAN_SERVER_SOCKET`（默认 `/tmp/dayan-server.sock`）。
 `SIM_FIRMWARE` 和 `SIM_API_ELF` 可覆盖固件路径。TUI 中执行 `pcu 10k` 可采集 10,000 个周期的 PMU 数据。
 

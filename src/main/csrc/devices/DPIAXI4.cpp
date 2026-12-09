@@ -193,14 +193,3 @@ extern "C" void DPIAXI4Tick(
   *r_valid = local_r_valid;
   *b_valid = local_b_valid;
 }
-
-// fuse 机制处理
-void DDR4::fuse_write(uint64_t addr, std::span<const uint8_t> data) {
-  assert(addr + data.size() <= mem_cap);
-  std::copy_n(data.begin(), data.size(), (uint8_t *)(mem->data + addr));
-}
-
-std::span<const uint8_t> DDR4::fuse_read(uint64_t addr, size_t size) {
-  assert(addr + size <= mem_cap);
-  return std::span<const uint8_t>((const uint8_t *)(mem->data + addr), size);
-}

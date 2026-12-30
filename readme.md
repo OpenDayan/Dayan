@@ -63,6 +63,13 @@ The default single-core configuration has 768 KiB of URAM and a theoretical FP8 
 * Run `make verilog-fpga` to generate the FPGA wrapper `RvtsocWrapper` instead. It disables the verification logic (`-D dis-verif=true`) and writes to `generated/RvtsocWrapper-RvtsocConfig/`.
 * Refer to `makefile` and `build.mill` for the available `CONFIG` / top-module options. `make verilog` passes `-D abs-path=true` so paths in the generated filelist are absolute.
 
+## Rvtsoc matrix benchmark
+
+Run `make bench-grhsim -j24 SIM_THREADS=16` for direct FIRRTL simulation
+or `make bench-verilator -j24 SIM_THREADS=16` for SystemVerilog. Both run
+the same bare-metal program and check all 256 output values without DRAMsim3.
+See the [benchmark guide](sim/bench/README.md) for setup and timing.
+
 ## Run Programs by Simulation
 
 ### Prepare environment

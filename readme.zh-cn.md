@@ -62,6 +62,13 @@ make deps
 * 可用的 `CONFIG` / 顶层模块选项详见 `makefile` 与 `build.mill`。`make verilog` 会传入 `-D abs-path=true` 使生成的 filelist 使用绝对路径。
 * 运行 `make verilog-fpga` 以生成 FPGA 使用的 `RvtsocWrapper` 顶层，它会关闭验证逻辑（`-D dis-verif=true`），输出位于 `generated/RvtsocWrapper-RvtsocConfig/`。
 
+## Rvtsoc 矩阵测试
+
+运行 `make bench-grhsim -j24 SIM_THREADS=16` 直接仿真 FIRRTL，或运行
+`make bench-verilator -j24 SIM_THREADS=16` 仿真 SystemVerilog。
+两者共用裸机矩阵程序并检查全部 256 个输出，无需安装 DRAMsim3。
+依赖和分阶段计时见 [测试指南](sim/bench/README.md)。
+
 ## 仿真运行
 
 ### 环境搭建

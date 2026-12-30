@@ -26,6 +26,10 @@ SIM_EXE = $(SIM_BUILD_DIR)/$(VERILOG_TOP)
 # first target is the default
 default: verilog
 
+.PHONY: bench-verilator bench-grhsim
+bench-verilator bench-grhsim:
+	$(MAKE) -C sim/bench $(patsubst bench-%,%,$@) THREADS=$(SIM_THREADS)
+
 deps:
 	scripts/update-submodules.py
 
